@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --bg-grouped: #f2f2f7;
+  --bg-row: #ffffff;
+  --bar: rgb(249 249 249 / 0.94);
+  --label: #000000;
+  --label-2: rgb(60 60 67 / 0.6);
+  --separator: rgb(60 60 67 / 0.29);
+  --accent: #ff3b30;
+
+  /* Segmented controls and small Mac buttons */
+  --control: rgb(118 118 128 / 0.12);
+  --control-selected: #ffffff;
+
+  /* Mac calendar columns */
+  --mac-weekday: #ffffff;
+  --mac-weekend: #f5f5f5;
+
+  --font-system:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --bg-grouped: #1c1c1e;
+    --bg-row: #2c2c2e;
+    --bar: rgb(21 21 21 / 0.94);
+    --label: #ffffff;
+    --label-2: rgb(235 235 245 / 0.6);
+    --separator: rgb(84 84 88 / 0.6);
+    --accent: #ff453a;
+
+    --control: rgb(118 118 128 / 0.24);
+    --control-selected: #636366;
+
+    --mac-weekday: #232323;
+    --mac-weekend: #2c2c2c;
+  }
+}

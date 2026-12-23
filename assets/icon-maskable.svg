@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Same art as public/icon.svg, inside the maskable safe zone (circle of radius 204.8). -->
+  <rect width="512" height="512" fill="#FF3B30" />
+  <g fill="#FFFFFF" transform="translate(256 256) scale(0.94) translate(-256 -256)">
+    <circle cx="240" cy="272" r="116" fill="none" stroke="#FFFFFF" stroke-width="48" />
+    <circle cx="369" cy="143" r="42" />
+  </g>
+</svg>

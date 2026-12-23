@@ -1,0 +1,74 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Only the design tokens are available as colors, not Tailwind's palette. */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-bg-grouped: var(--bg-grouped);
+  --color-bg-row: var(--bg-row);
+  --color-bar: var(--bar);
+  --color-label: var(--label);
+  --color-label-2: var(--label-2);
+  --color-separator: var(--separator);
+  --color-accent: var(--accent);
+  --color-control: var(--control);
+  --color-control-selected: var(--control-selected);
+  --color-mac-weekday: var(--mac-weekday);
+  --color-mac-weekend: var(--mac-weekend);
+
+  --font-sans: var(--font-system);
+
+  --spacing-safe-top: var(--safe-top);
+  --spacing-safe-right: var(--safe-right);
+  --spacing-safe-bottom: var(--safe-bottom);
+  --spacing-safe-left: var(--safe-left);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--label);
+    font-size: 17px;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* A thin separator line: half a point on high-density screens, like iOS. */
+@utility hairline-t {
+  border-top: 0.5px solid var(--separator);
+}
+
+@utility hairline-b {
+  border-bottom: 0.5px solid var(--separator);
+}
+
+@utility hairline-r {
+  border-right: 0.5px solid var(--separator);
+}

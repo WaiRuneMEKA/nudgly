@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const PHONE = { width: 390, height: 844 }
+const MAC = { width: 1440, height: 900 }
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'))
+})
+
+function background(page: Page, selector: string) {
+  return page.locator(selector).evaluate((element) => getComputedStyle(element).backgroundColor)
+}
+
+for (const [colorScheme, phoneBg, macBg] of [
+  ['light', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'],
+  ['dark', 'rgb(0, 0, 0)', 'rgb(35, 35, 35)'],
+] as const) {
+  test.describe(colorScheme, () => {
+    test.use({ colorScheme })
+
+    test('phone shell', async ({ page }) => {
+      await page.setViewportSize(PHONE)
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: 'December', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show year 2026' })).toBeDisabled()
+      for (const name of ['Change view', 'Search', 'Add', 'Today', 'Calendars']) {
+        await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+      }
+      expect(await background(page, '[data-layout="phone"]')).toBe(phoneBg)
+    })
+
+    test('Mac shell', async ({ page }) => {
+      await page.setViewportSize(MAC)
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'CALENDARS' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect(await background(page, '[data-layout="mac"]')).toBe(macBg)
+    })
+  })
+}
+
+test('the month comes from the device timezone', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-31T18:00:00Z'))
+  await page.setViewportSize(PHONE)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'January' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show year 2027' })).toBeVisible()
+})
+
+test('phone touch targets are at least 44 by 44', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  for (const path of ['/', '/tasks']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    for (const target of await page.locator('a, button').all()) {
+      const box = await target.boundingBox()
+      const name = await target.evaluate((e) => e.ariaLabel ?? e.textContent)
+      expect(box?.width, `${name} width`).toBeGreaterThanOrEqual(44)
+      expect(box?.height, `${name} height`).toBeGreaterThanOrEqual(44)
+    }
+  }
+})
+
+test('no horizontal overflow', async ({ page }) => {
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const path of ['/', '/tasks', '/nope']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      // Checks every element, because the shells clip or scroll inside the page.
+      const overflowing = await page.evaluate(() =>
+        [...document.querySelectorAll('body, body *')]
+          .filter((e) => !e.classList.contains('sr-only') && !(e instanceof SVGElement))
+          .filter(
+            (e) =>
+              e.scrollWidth > Math.ceil(e.getBoundingClientRect().width) + 1 ||
+              e.getBoundingClientRect().right > window.innerWidth + 0.5,
+          )
+          .map((e) => e.outerHTML.slice(0, 120)),
+      )
+      expect(overflowing, `${path} at ${width}px`).toEqual([])
+    }
+  }
+})
+
+test('the layout follows the window size and the sidebar can be toggled', async ({ page }) => {
+  await page.setViewportSize({ width: 767, height: 900 })
+  await page.goto('/')
+  await expect(page.locator('[data-layout="phone"]')).toBeVisible()
+
+  await page.setViewportSize({ width: 768, height: 900 })
+  await expect(page.locator('[data-layout="mac"]')).toBeVisible()
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
+  await expect(sidebar).toBeHidden()
+  await page.getByRole('button', { name: 'Sidebar' }).click()
+  await expect(sidebar).toBeVisible()
+  await page.getByRole('button', { name: 'Sidebar' }).click()
+  await expect(sidebar).toBeHidden()
+
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await expect(sidebar).toBeVisible()
+})
+
+test('a short window with a mouse keeps the Mac layout', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/')
+  await expect(page.locator('[data-layout="mac"]')).toBeVisible()
+})
+
+test.describe('touch devices', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  test('an iPhone in landscape keeps the phone layout, an iPad gets the Mac layout', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 932, height: 430 })
+    await page.goto('/')
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    await expect(page.locator('[data-layout="phone"]')).toBeVisible()
+
+    await page.setViewportSize({ width: 1133, height: 744 })
+    await expect(page.locator('[data-layout="mac"]')).toBeVisible()
+  })
+})
+
+for (const viewport of [PHONE, MAC]) {
+  test(`links between calendar and Tasks at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    await page.getByRole('link', { name: 'Tasks' }).click()
+    await expect(page).toHaveURL('/tasks')
+    await expect(page.getByText('No Tasks')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Calendar' }).click()
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('heading', { name: /^December/ })).toBeVisible()
+  })
+}
+
+test('unknown paths show a not-found page with a link back', async ({ page }) => {
+  await page.goto('/nope')
+  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to Calendar' }).click()
+  await expect(page).toHaveURL('/')
+})
