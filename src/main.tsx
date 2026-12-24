@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router'
-import { App } from './app/App'
+import { RouterProvider } from 'react-router/dom'
 import { createBackend } from './app/backend'
+import { createAppRouter } from './app/router'
 import { createAppUpdater, type AppUpdater } from './lib/appUpdater'
 import { readConfig } from './lib/config'
 import { createNotificationClicks, type NotificationClicks } from './lib/notificationClicks'
@@ -31,10 +31,10 @@ if ('serviceWorker' in navigator) {
 const result = readConfig(import.meta.env)
 const backend = 'config' in result ? createBackend(result.config) : result
 
+const router = createAppRouter({ backend, updater, notificationClicks })
+
 createRoot(root).render(
   <StrictMode>
-    <BrowserRouter>
-      <App backend={backend} updater={updater} notificationClicks={notificationClicks} />
-    </BrowserRouter>
+    <RouterProvider router={router} />
   </StrictMode>,
 )

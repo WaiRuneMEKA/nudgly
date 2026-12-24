@@ -1,40 +1,81 @@
 import { ChevronLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useState, type ReactNode } from 'react'
+
+interface ButtonProps {
+  children: ReactNode
+  onClick?: () => void
+  type?: 'button' | 'submit'
+  isMain?: boolean
+  disabled?: boolean
+}
+
+/** A button in the top or bottom bar of a sheet. */
+export function SheetButton({ children, onClick, type = 'button', isMain, disabled }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-11 min-w-11 items-center px-4 text-accent disabled:text-label-3 ${isMain ? 'font-semibold' : ''}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function SheetBackButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex h-11 items-center pr-3 pl-1 text-accent">
+      <ChevronLeft aria-hidden size={28} strokeWidth={2} />
+      {label}
+    </button>
+  )
+}
 
 interface Props {
   title: string
-  back?: { to: string; label: string }
+  /** Buttons at both ends of the top bar */
+  start?: ReactNode
+  end?: ReactNode
+  /** Between the top bar and what scrolls */
+  message?: ReactNode
+  /** The bar at the bottom */
+  bottom?: ReactNode
   children: ReactNode
 }
 
-/** A full page that looks like an iOS sheet: grouped background, centered title and Done. */
-export function SheetPage({ title, back, children }: Props) {
+/** The content of a sheet, with a centered title as on iOS. */
+export function SheetPage({ title, start, end, message, bottom, children }: Props) {
+  const [isScrolled, setIsScrolled] = useState(false)
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-bg-grouped">
-      <header className="sticky top-0 z-10 shrink-0 bg-bg-grouped pt-safe-top pr-safe-right pl-safe-left">
+    <div className="flex h-full flex-col">
+      <header
+        className={`shrink-0 pr-safe-right pl-safe-left ${isScrolled ? 'hairline-b bg-sheet-bar' : ''}`}
+      >
         <div className="grid h-14 grid-cols-[1fr_auto_1fr] items-center">
-          {back && (
-            <Link
-              to={back.to}
-              className="flex h-11 items-center gap-0.5 justify-self-start pr-3 pl-1 text-accent"
-            >
-              <ChevronLeft aria-hidden size={28} strokeWidth={2} />
-              {back.label}
-            </Link>
-          )}
-          <h1 className="col-start-2 font-semibold">{title}</h1>
-          <Link
-            to="/"
-            className="col-start-3 flex h-11 items-center justify-self-end px-4 font-semibold text-accent"
-          >
-            Done
-          </Link>
+          <div className="justify-self-start">{start}</div>
+          <h1 id="sheet-title" className="font-semibold">
+            {title}
+          </h1>
+          <div className="justify-self-end">{end}</div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-xl flex-1 pt-3 pr-safe-right pb-safe-bottom pl-safe-left">
-        <div className="px-4">{children}</div>
+      {message}
+      <main
+        onScroll={(event) => {
+          setIsScrolled(event.currentTarget.scrollTop > 0)
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-safe-right pl-safe-left"
+      >
+        <div className={`mx-auto max-w-xl px-4 pt-3 ${bottom ? 'pb-3' : 'pb-[calc(var(--safe-bottom)+12px)]'}`}>
+          {children}
+        </div>
       </main>
+      {bottom && (
+        <footer className="hairline-t shrink-0 bg-sheet-bar pr-safe-right pb-safe-bottom pl-safe-left">
+          {bottom}
+        </footer>
+      )}
     </div>
   )
 }

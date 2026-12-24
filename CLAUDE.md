@@ -31,9 +31,21 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   the functions import need `.ts` in their relative imports, and their packages also belong in
   `supabase/functions/deno.json` with the version of `package.json`.
 - `src/app/`: routes and layout choice (`useLayout.ts` holds the only phone/Mac media query)
+- `src/app/routes.tsx`: every address of the app. Pages that the first screen does not need are lazy, and
+  `lazyPages.ts` loads them soon after the start, so that they also open offline.
+- `src/app/layers.ts`, `LayerStack.tsx`: details, search and sheets open on top of the page they come from,
+  which stays mounted below them. Link to them with `LayerLink`, close them with `useLayer()`, and move
+  between the pages of one sheet with `useSheetPages()`.
 - `src/features/`: one folder per feature
-- `src/components/`: UI used by several features
-- `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data
+- `src/features/calendar/phone/`: the iPhone calendar. The address holds the date, and scrolling changes
+  it (`src/lib/useScrollIndex.ts`). Scrollers place months and days at positions that never change and
+  render only those near the screen, because iOS jumps when content is added above.
+- `src/features/items/`: details and the add/edit form. `draft.ts` turns an item into what the form holds
+  and back into what `save_item` gets. The rules for dates and alerts are in `shared/schedule.ts` and
+  `shared/alertChoices.ts`.
+- `src/components/`: UI used by several features. Every short message uses `useNotices()` and `NoticeBar`.
+- `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data.
+  Pages get it from `useCalendarData()`, and the Supabase client for mutations from `useAppClient()`.
 - `src/lib/`: browser helpers, including `appUpdater.ts` (service worker registration and updates)
 - `src/styles/tokens.css`: design tokens for light and dark, exposed to Tailwind in `index.css`
 - `src/app/backend.ts`: creates everything that talks to Supabase
@@ -70,10 +82,17 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - Use publishable and secret keys, not the legacy `anon` and `service_role` keys.
 - `supabase db push` works on the local database unless `--remote` is given. Never run
   `supabase config push`, because `supabase/config.toml` describes the local stack.
+- A form with changes uses `useDiscardGuard`. When saving fails, it stays open with everything typed in it.
+- A schedule, timezone or alert that the user did not touch goes back exactly as it was stored: an item
+  from another timezone would move.
+- The query cache holds only what the server confirmed. Taps that wait for an answer are laid over it
+  while rendering, so a failure needs no rollback.
+  A `rev` in it always comes with the fields, reminders and states of that `rev`.
+- Fields need a font of at least 16 px, or iOS zooms in.
 - All-day dates are plain `YYYY-MM-DD` values. Never turn them into a UTC midnight timestamp.
 - Pure logic goes in `shared/`, with unit tests. `npm test` repeats them in three timezones. Pass the
   current time and the timezone as arguments.
-- The week starts on Monday.
+- The week starts on Sunday, also for series that repeat every 2 weeks.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
   tap handler, with nothing awaited before it.

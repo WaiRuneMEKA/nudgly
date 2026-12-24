@@ -1,0 +1,168 @@
+import { z } from 'zod'
+import type { Reminder } from '../../../shared/alerts'
+import {
+  getDefaultAlerts,
+  getFittingAlerts,
+  sortAlerts,
+  uniqueAlerts,
+} from '../../../shared/alertChoices'
+import type { LocalDate } from '../../../shared/localTime'
+import {
+  createSchedule,
+  hasValidEnd,
+  isInItemRange,
+  readSchedule,
+  toScheduleColumns,
+  type Original,
+  type Schedule,
+} from '../../../shared/schedule'
+import { countCharacters, toWebUrl } from '../../../shared/webUrl'
+import type { Category } from '../../data/categories'
+import type { Fields, ItemWithDetails } from '../../data/items'
+
+/** What the form holds. */
+export interface ItemDraft {
+  categoryId: string
+  title: string
+  location: string
+  course: string
+  priority: number
+  url: string
+  notes: string
+  schedule: Schedule
+  /** Also those that do not fit the schedule now. */
+  alerts: Reminder[]
+}
+
+/** The settings that a form needs. The timezone is the one of the device. */
+export interface FormContext {
+  now: Date
+  timezone: string
+  allDayAlertTime: string
+}
+
+export function createDraft(
+  category: Category | undefined,
+  day: LocalDate,
+  { now, timezone, allDayAlertTime }: FormContext,
+): ItemDraft {
+  const schedule = createSchedule(category?.kind ?? 'event', day, now, timezone)
+  return {
+    categoryId: category?.id ?? '',
+    title: '',
+    location: '',
+    course: '',
+    priority: 0,
+    url: '',
+    notes: '',
+    schedule,
+    alerts: getDefaultAlerts(category?.default_minutes_before ?? [], 'timed', allDayAlertTime),
+  }
+}
+
+export function readDraft(item: ItemWithDetails, { now, timezone }: FormContext): ItemDraft {
+  const { category_id, title, location, course, priority, url, notes, reminders } = item
+  return {
+    categoryId: category_id,
+    title,
+    location,
+    course,
+    priority,
+    url,
+    notes,
+    schedule: readSchedule(item, now, timezone),
+    alerts: sortAlerts(
+      reminders.map(({ type, minutes_before, days_before, at_time, remind_at }) => ({
+        type,
+        minutes_before,
+        days_before,
+        at_time,
+        remind_at,
+      })),
+    ),
+  }
+}
+
+const TEXTS = {
+  title: { label: 'The title', max: 200, clean: (value: string) => value.trim() },
+  location: { label: 'The location', max: 500, clean: (value: string) => value.trim() },
+  course: { label: 'The course', max: 100, clean: (value: string) => value.trim() },
+  // The first line can be indented.
+  notes: { label: 'Notes', max: 10_000, clean: (value: string) => value.trimEnd() },
+}
+
+/** Checks what is saved, not what is in the field. */
+const text = ({ label, max, clean }: (typeof TEXTS)[keyof typeof TEXTS]) =>
+  z.string().refine((value) => countCharacters(clean(value)) <= max, {
+    error: `${label} can have at most ${max.toLocaleString('en-US')} characters.`,
+  })
+
+export function createDraftSchema(timezone: string, original?: Original) {
+  return z.object({
+    categoryId: z.string().min(1),
+    title: text(TEXTS.title).refine((value) => value.trim() !== ''),
+    location: text(TEXTS.location),
+    course: text(TEXTS.course),
+    priority: z.number().int().min(0).max(3),
+    url: z.string().refine((value) => value.trim() === '' || toWebUrl(value) !== null, {
+      error: 'This is not a web address.',
+    }),
+    notes: text(TEXTS.notes),
+    schedule: z
+      .custom<Schedule>()
+      .refine((schedule) => hasValidEnd(schedule, timezone, original), {
+        error: 'The end must be after the start.',
+      })
+      .refine(isInItemRange, { error: 'Choose a date between 1900 and 2199.' }),
+    alerts: z.custom<Reminder[]>(),
+  }) satisfies z.ZodType<ItemDraft>
+}
+
+/**
+ * What is saved. With the original, dates and times that the user did not change stay exactly as they
+ * were, and the timezone too. An item from another timezone would move otherwise.
+ */
+export function toFields(draft: ItemDraft, timezone: string, original?: Original): Fields {
+  return {
+    category_id: draft.categoryId,
+    title: TEXTS.title.clean(draft.title),
+    location: TEXTS.location.clean(draft.location),
+    course: TEXTS.course.clean(draft.course),
+    priority: draft.priority,
+    url: draft.url.trim() === '' ? '' : (toWebUrl(draft.url) ?? ''),
+    notes: TEXTS.notes.clean(draft.notes),
+    // Series cannot be edited yet.
+    rrule: null,
+    reminders: uniqueAlerts(getFittingAlerts(draft.alerts, draft.schedule)),
+    ...toScheduleColumns(draft.schedule, timezone, original),
+  }
+}
+
+export type TypedTexts = Partial<Pick<ItemDraft, 'title' | 'location' | 'course' | 'url' | 'notes'>>
+
+const TYPED = [
+  ['title', 'Title'],
+  ['location', 'Location'],
+  ['course', 'Course'],
+  ['url', 'URL'],
+  ['notes', 'Notes'],
+] as const
+
+/** The texts that the user changed, for loading a newer version without losing them. */
+export function getTypedTexts(initial: ItemDraft, draft: ItemDraft): TypedTexts {
+  return Object.fromEntries(
+    TYPED.filter(([name]) => draft[name] !== initial[name]).map(([name]) => [name, draft[name]]),
+  )
+}
+
+/** Names the kept texts, and those where the newer version says something else. */
+export function describeKeptTexts(typed: TypedTexts, before: ItemDraft, latest: ItemDraft): string {
+  const kept = TYPED.filter(([name]) => typed[name] !== undefined && typed[name] !== latest[name])
+  if (kept.length === 0) return 'This is the new version.'
+  const list = (names: (typeof TYPED)[number][]) => names.map(([, label]) => label).join(', ')
+  const both = kept.filter(([name]) => before[name] !== latest[name])
+  const text = `This is the new version, with your own text in: ${list(kept)}.`
+  return both.length === 0
+    ? text
+    : `${text} Saving replaces what the other device wrote in: ${list(both)}.`
+}

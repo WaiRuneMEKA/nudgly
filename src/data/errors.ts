@@ -34,3 +34,6 @@ export function toDataError({ code }: { code: string }): DataError {
   if (code === 'PT404') return new NotFoundError(code)
   return new DataError(code)
 }
+
+/** The notice for a change without a form, which was taken back on the screen. */
+export const SAVE_FAILED = { text: 'The change could not be saved.', action: { label: 'OK' } }

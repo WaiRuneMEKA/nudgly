@@ -1,18 +1,17 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import { Route, Routes, useNavigate } from 'react-router'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useNavigate } from 'react-router'
 import { UpdateBar } from '../components/UpdateBar'
+import { CalendarDataProvider } from '../data/CalendarDataProvider'
 import { LoginPage } from '../features/auth/LoginPage'
-import { CalendarPage } from '../features/calendar/CalendarPage'
-import { CalendarsPage } from '../features/calendars/CalendarsPage'
-import { SettingsPage } from '../features/settings/SettingsPage'
-import { TasksPage } from '../features/tasks/TasksPage'
 import type { AppUpdater } from '../lib/appUpdater'
 import type { NotificationClicks } from '../lib/notificationClicks'
 import type { Backend } from './backend'
 import { ConfigurationPage } from './ConfigurationPage'
-import { NotFoundPage } from './NotFoundPage'
+import { LayerStack } from './LayerStack'
+import { preloadPages } from './lazyPages'
+import { createRoutes } from './routes'
 
-interface Props {
+export interface AppProps {
   /** The names of missing settings, when the app cannot start. */
   backend: Backend | { problems: string[] }
   updater?: AppUpdater | undefined
@@ -20,21 +19,28 @@ interface Props {
 }
 
 /** The address does not change for the login page, so the wanted page opens after logging in. */
-function Pages({ session, push }: Backend) {
+function Pages({ backend }: { backend: Backend }) {
+  const { session, client, queryClient } = backend
+  const routes = useMemo(() => createRoutes(backend), [backend])
   const isSignedIn = useSyncExternalStore(session.subscribe, session.isSignedIn)
+  useEffect(() => {
+    // After the first screen and its data.
+    const timer = window.setTimeout(preloadPages, 1500)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [])
+
   if (!isSignedIn) return <LoginPage session={session} />
   return (
-    <Routes>
-      <Route path="/" element={<CalendarPage />} />
-      <Route path="/tasks" element={<TasksPage />} />
-      <Route path="/calendars" element={<CalendarsPage />} />
-      <Route path="/settings" element={<SettingsPage push={push} session={session} />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <CalendarDataProvider client={client} queryClient={queryClient}>
+      <LayerStack routes={routes} />
+    </CalendarDataProvider>
   )
 }
 
-export function App({ backend, updater, notificationClicks }: Props) {
+/** What surrounds every page. The pages are in routes.tsx. */
+export function App({ backend, updater, notificationClicks }: AppProps) {
   const navigate = useNavigate()
   useEffect(
     () => notificationClicks?.subscribe((path) => void navigate(path)),
@@ -48,7 +54,7 @@ export function App({ backend, updater, notificationClicks }: Props) {
         {'problems' in backend ? (
           <ConfigurationPage problems={backend.problems} />
         ) : (
-          <Pages {...backend} />
+          <Pages backend={backend} />
         )}
       </div>
       {updater && <UpdateBar updater={updater} />}

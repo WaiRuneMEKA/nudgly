@@ -12,3 +12,10 @@ export const MAC_LAYOUT_QUERY =
 export function useLayout(): Layout {
   return useMediaQuery(MAC_LAYOUT_QUERY) ? 'mac' : 'phone'
 }
+
+/** An iPhone on its side shows the week, whatever calendar page is open. */
+export const LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 500px)'
+
+export function useIsLandscape(): boolean {
+  return useMediaQuery(LANDSCAPE_QUERY)
+}

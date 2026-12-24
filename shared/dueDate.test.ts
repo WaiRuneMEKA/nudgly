@@ -23,30 +23,30 @@ describe('on Wednesday 23 December 2026 at 12:00', () => {
     ['2026-12-23', 'today'],
     ['2026-12-24', 'this-week'],
     ['2026-12-24T00:00', 'this-week'],
-    ['2026-12-27', 'this-week'],
-    ['2026-12-27T23:59', 'this-week'],
-    ['2026-12-28', 'next-week'],
-    ['2026-12-28T00:00', 'next-week'],
-    ['2027-01-03', 'next-week'],
-    ['2027-01-04', 'later'],
+    ['2026-12-26', 'this-week'],
+    ['2026-12-26T23:59', 'this-week'],
+    ['2026-12-27', 'next-week'],
+    ['2026-12-27T00:00', 'next-week'],
+    ['2027-01-02', 'next-week'],
+    ['2027-01-03', 'later'],
   ])('%s is in %s', (text, group) => {
     expect(getGroup(text, '2026-12-23T12:00:00+07:00')).toBe(group)
   })
 })
 
-test('on a Sunday nothing is left of this week', () => {
-  const now = '2026-12-27T12:00:00+07:00'
-  expect(getGroup('2026-12-27', now)).toBe('today')
-  expect(getGroup('2026-12-28', now)).toBe('next-week')
-  expect(getGroup('2027-01-03', now)).toBe('next-week')
-  expect(getGroup('2027-01-04', now)).toBe('later')
+test('on a Saturday nothing is left of this week', () => {
+  const now = '2026-12-26T12:00:00+07:00'
+  expect(getGroup('2026-12-26', now)).toBe('today')
+  expect(getGroup('2026-12-27', now)).toBe('next-week')
+  expect(getGroup('2027-01-02', now)).toBe('next-week')
+  expect(getGroup('2027-01-03', now)).toBe('later')
 })
 
-test('on a Monday the whole week is left', () => {
-  const now = '2026-12-28T00:00:00+07:00'
-  expect(getGroup('2026-12-27', now)).toBe('overdue')
-  expect(getGroup('2027-01-03', now)).toBe('this-week')
-  expect(getGroup('2027-01-04', now)).toBe('next-week')
+test('on a Sunday the whole week is left', () => {
+  const now = '2026-12-27T00:00:00+07:00'
+  expect(getGroup('2026-12-26', now)).toBe('overdue')
+  expect(getGroup('2027-01-02', now)).toBe('this-week')
+  expect(getGroup('2027-01-03', now)).toBe('next-week')
 })
 
 test('a completed task and one without a date have their own groups', () => {

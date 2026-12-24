@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(197);
+select plan(206);
 
 insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-00000000000a', 'a@example.com'),
@@ -229,6 +229,22 @@ from (values
   ('FREQ=YEARLY', '2026-03-31', false),
   ('FREQ=DAILY;UNTIL=20260202', '2026-02-02', true), ('FREQ=DAILY;UNTIL=20260202', '2026-02-03', false)
 ) as t (rule, day, expected);
+
+-- Weeks start on Sunday. From Monday 28 December 2026, the Sunday six days later is in the next week.
+select is(private.is_occurrence('2026-12-28', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU', day::date), expected,
+  'every second week from Sunday, on ' || day)
+from (values
+  ('2026-12-27', false), ('2026-12-28', true), ('2027-01-03', false), ('2027-01-04', false),
+  ('2027-01-10', true), ('2027-01-11', true), ('2027-01-17', false)
+) as t (day, expected);
+select is((select array_agg(on_date order by number) from private.list_occurrences(
+    '2026-12-28', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU', '2026-12-01', '2027-01-31')),
+  '{2026-12-28,2027-01-10,2027-01-11,2027-01-24,2027-01-25}'::date[], 'and in the list of dates');
+select ok((select provolatile = 'i' and not prosecdef and proconfig = array['search_path=""']
+    and has_function_privilege('authenticated', oid, 'EXECUTE')
+    and has_function_privilege('service_role', oid, 'EXECUTE')
+  from pg_proc where oid = 'private.is_occurrence(date, text, date)'::regprocedure),
+  'is_occurrence is immutable, has an empty search_path and can be executed by those who write items');
 
 -- rev ----------------------------------------------------------------------------------------------
 create function pg_temp.bump_of(sql text) returns integer language plpgsql as $$

@@ -408,7 +408,7 @@ from (values
     '2029-03-01 done, 2030-03-01 cancelled', 'yearly from 29 February'),
   (6, '2026-12-07', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH', '{2026-12-10,2026-12-21}', '{}',
     '2026-12-07', '2026-12-09', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SU',
-    '2026-12-13 done, 2026-12-23 done', 'every second week'),
+    '2026-12-20 done, 2026-12-23 done', 'every second week'),
   (7, '2026-12-07', 'FREQ=DAILY', '{2026-12-07,2026-12-08,2026-12-09}', '{2026-12-10}',
     '2026-12-07', '2026-12-08', 'FREQ=DAILY',
     '2026-12-08 done, 2026-12-09 done, 2026-12-10 done, 2026-12-11 cancelled', 'neighbours do not collide'),

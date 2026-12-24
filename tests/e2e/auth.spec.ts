@@ -73,8 +73,8 @@ test('Settings on iPhone: Calendars, then Settings', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign Out' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Calendars' }).click()
-  await page.getByRole('link', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Calendars' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
   await expect(page).toHaveURL('/')
 })
 
@@ -87,8 +87,8 @@ test('Settings on Mac: with and without the sidebar', async ({ page }) => {
   await expect(settings).toHaveCount(1)
   await settings.click()
   await expect(page).toHaveURL('/settings')
-  await expect(page.getByRole('link', { name: 'Calendars' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByRole('button', { name: 'Calendars' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Done' }).click()
 
   await page.getByRole('button', { name: 'Sidebar' }).click()
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden()

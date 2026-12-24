@@ -14,5 +14,11 @@ export function createAppClient({ supabaseUrl, supabaseKey }: AppConfig): AppCli
       // Login is by password only, so a token in the address must never start a session.
       detectSessionInUrl: false,
     },
+    db: {
+      // src/data/queryClient.ts decides about trying again.
+      retry: false,
+      // A connection that hangs becomes an error, which the app can show.
+      timeout: 15_000,
+    },
   })
 }

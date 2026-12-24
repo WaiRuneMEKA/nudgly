@@ -32,6 +32,16 @@ export function addDays(date: LocalDate, days: number): LocalDate {
   return toLocalDate(toLocalMs(date) + days * DAY_MS)
 }
 
+/** 0 is Sunday. */
+export function getWeekday(date: LocalDate): number {
+  return new Date(toLocalMs(date)).getUTCDay()
+}
+
+/** The Sunday on or before the date. */
+export function getWeekStart(date: LocalDate): LocalDate {
+  return addDays(date, -getWeekday(date))
+}
+
 export function countDays(from: LocalDate, to: LocalDate): number {
   return (toLocalMs(to) - toLocalMs(from)) / DAY_MS
 }
@@ -45,7 +55,30 @@ export function toInclusiveEnd(dayAfter: LocalDate): LocalDate {
   return addDays(dayAfter, -1)
 }
 
+const QUARTER_MS = 15 * MINUTE_MS
+/** Since then, clocks have only changed at a full quarter of an hour, in every timezone. */
+const REGULAR_SINCE = Date.UTC(2023, 0, 1)
+const MAX_OFFSETS = 20_000
+/** The offsets of each timezone by quarter of an hour. Finding one takes longer than all else here. */
+const knownOffsets = new Map<string, Map<number, number>>()
+
 function getOffsetMs(ms: number, timezone: string): number {
+  if (!(ms >= REGULAR_SINCE)) return calculateOffsetMs(ms, timezone)
+  let offsets = knownOffsets.get(timezone)
+  if (!offsets || offsets.size > MAX_OFFSETS) {
+    offsets = new Map()
+    knownOffsets.set(timezone, offsets)
+  }
+  const quarter = Math.floor(ms / QUARTER_MS)
+  let offset = offsets.get(quarter)
+  if (offset === undefined) {
+    offset = calculateOffsetMs(ms, timezone)
+    offsets.set(quarter, offset)
+  }
+  return offset
+}
+
+function calculateOffsetMs(ms: number, timezone: string): number {
   const offset = tzOffset(timezone, new Date(ms)) * MINUTE_MS
   if (Number.isNaN(offset)) throw new RangeError('Unknown timezone')
   return offset

@@ -1,11 +1,21 @@
-import { MutationObserver, QueryClient } from '@tanstack/react-query'
+import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { createRelativeAlert } from '../../shared/alertChoices'
 import { addDays } from '../../shared/localTime'
 import type { Session } from '../features/auth/session'
 import { createAppClient } from '../lib/supabase'
 import { categoriesQuery, updateCategoryMutation } from './categories'
 import { ConflictError, DataError, NotFoundError } from './errors'
-import { editOccurrenceMutation, itemsQuery, saveItemMutation } from './items'
+import {
+  editOccurrenceMutation,
+  itemsQuery,
+  saveFormMutation,
+  saveItemMutation,
+  setItemDeletedMutation,
+  type Fields,
+  type FormSave,
+  type ItemWithDetails,
+} from './items'
 import { queryKeys } from './keys'
 import { createQueryClient } from './queryClient'
 import { settingsQuery, updateSettingsMutation } from './settings'
@@ -187,8 +197,8 @@ describe('reading', () => {
 })
 
 describe('writing', () => {
-  const run = <Data, Variables>(
-    options: ConstructorParameters<typeof MutationObserver<Data, Error, Variables>>[1],
+  const run = <Data, Variables, Result>(
+    options: ConstructorParameters<typeof MutationObserver<Data, Error, Variables, Result>>[1],
     variables: Variables,
   ) => new MutationObserver(queryClient, options).mutate(variables)
 
@@ -254,6 +264,195 @@ describe('writing', () => {
       throw new TypeError('Load failed')
     }
     await expect(run(saveItemMutation(client), change)).rejects.toMatchObject({ code: '' })
+  })
+})
+
+describe('saving a form', () => {
+  const FIELDS: Fields = {
+    category_id: 'c1',
+    title: 'Essay',
+    notes: '',
+    location: '',
+    url: '',
+    course: '',
+    priority: 0,
+    rrule: null,
+    timezone: 'Asia/Bangkok',
+    all_day: false,
+    start_at: '2026-12-28T02:00:00.000Z',
+    end_at: null,
+    start_date: null,
+    end_date: null,
+    reminders: [],
+  }
+  const createStored = (changes: Partial<ItemWithDetails> = {}) =>
+    ({
+      ...FIELDS,
+      id: ITEM_ID,
+      kind: 'task',
+      // As the database writes it
+      start_at: '2026-12-28T02:00:00+00:00',
+      rev: 1,
+      updated_at: '2026-12-23T00:00:00Z',
+      deleted_at: null,
+      states: [],
+      ...changes,
+    }) as ItemWithDetails
+
+  let stored: ItemWithDetails | undefined
+  /** What happens to the next requests that save. */
+  let losesAnswer: boolean
+
+  beforeEach(() => {
+    stored = createStored()
+    losesAnswer = false
+    answer = ({ url, body }) => {
+      const path = url.pathname.split('/').at(-1)
+      if (path === 'save_item') {
+        const { payload } = body as { payload: Fields & { expected_rev?: number; id: string } }
+        const { expected_rev, ...fields } = payload
+        if (expected_rev === undefined && stored) return fail('23505', 409)
+        if (expected_rev !== stored?.rev) return fail('PT409', 409)
+        stored = createStored({
+          ...fields,
+          rev: (stored?.rev ?? 0) + 1,
+          states: stored?.states ?? [],
+        })
+        if (losesAnswer) throw new TypeError('Load failed')
+        return Response.json([stored])
+      }
+      if (path === 'items') return answerPage(stored ? [stored] : [], new URL('https://x.test'))
+      return answerPage([], new URL('https://x.test'))
+    }
+  })
+
+  const save = (form: FormSave) =>
+    new MutationObserver(queryClient, saveFormMutation(client)).mutate(form)
+  const countSaves = () =>
+    requests.filter(({ url }) => url.pathname.endsWith('/save_item')).length
+
+  test('a completion since the form was opened is not a conflict', async () => {
+    const item = createStored()
+    stored = createStored({ rev: 2 })
+    await save({ item, fields: { ...FIELDS, notes: 'Two pages' }, tried: [] })
+    expect(stored).toMatchObject({ notes: 'Two pages', rev: 3 })
+    expect(countSaves()).toBe(2)
+  })
+
+  test('the cache knows the newer rev already', async () => {
+    const item = createStored()
+    stored = createStored({ rev: 2 })
+    queryClient.setQueryData(queryKeys.items, [stored])
+    await save({ item, fields: { ...FIELDS, notes: 'Two pages' }, tried: [] })
+    expect(countSaves()).toBe(1)
+  })
+
+  test('a change by another device is a conflict, also when the cache has it', async () => {
+    const item = createStored()
+    stored = createStored({ rev: 2, title: 'Theirs' })
+    queryClient.setQueryData(queryKeys.items, [stored])
+    const saving = save({ item, fields: { ...FIELDS, notes: 'Two pages' }, tried: [] })
+    await expect(saving).rejects.toBeInstanceOf(ConflictError)
+    expect(stored).toMatchObject({ title: 'Theirs', notes: '' })
+  })
+
+  test('after a lost answer, the own version is not a conflict', async () => {
+    const item = createStored()
+    const fields = { ...FIELDS, title: 'Mine' }
+    losesAnswer = true
+    await expect(save({ item, fields, tried: [] })).rejects.toMatchObject({ code: '' })
+    losesAnswer = false
+    // The same again counts as saved.
+    await save({ item, fields, tried: [fields] })
+    expect(stored?.rev).toBe(2)
+    // Something else replaces it, also what was there first.
+    await save({ item, fields: FIELDS, tried: [fields] })
+    expect(stored).toMatchObject({ title: 'Essay', rev: 3 })
+  })
+
+  test('after a lost answer, a new item is not created twice', async () => {
+    stored = undefined
+    losesAnswer = true
+    const form = { item: { id: ITEM_ID }, fields: FIELDS, tried: [] }
+    await expect(save(form)).rejects.toMatchObject({ code: '' })
+    losesAnswer = false
+    await save({ ...form, fields: { ...FIELDS, title: 'Longer' }, tried: [FIELDS] })
+    expect(stored).toMatchObject({ title: 'Longer', rev: 2 })
+  })
+
+  test('does not wait for the reading, and shows the item with its alerts at once', async () => {
+    const item = createStored()
+    queryClient.setQueryData(queryKeys.items, [item])
+    new QueryObserver(queryClient, itemsQuery(client)).subscribe(() => undefined)
+    const answerSave = answer
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      if (request.method === 'GET') return new Promise<Response>(() => undefined)
+      const body = JSON.parse(await request.text()) as unknown
+      return answerSave({ method: 'POST', url: new URL(request.url), body })
+    })
+    const reminders = [createRelativeAlert(45)]
+    await save({ item, fields: { ...FIELDS, title: 'New', reminders }, tried: [] })
+    expect(queryClient.getQueryData(queryKeys.items)).toMatchObject([
+      { title: 'New', rev: 2, reminders },
+    ])
+  })
+
+  describe('the trash', () => {
+    const DELETED = '2026-12-23T01:00:00Z'
+    const setDeleted = (item: ItemWithDetails, deleted: boolean) =>
+      new MutationObserver(queryClient, setItemDeletedMutation(client)).mutate({ item, deleted })
+
+    test('restoring succeeds when a lost answer already did it, whatever came after', async () => {
+      const item = createStored({ rev: 2, deleted_at: DELETED })
+      const reminders = [createRelativeAlert(5)]
+      stored = createStored({ rev: 4, title: 'Theirs', reminders })
+      queryClient.setQueryData(queryKeys.items, [])
+      const byTable = answer
+      answer = (request) => {
+        if (request.url.pathname.endsWith('/set_item_deleted')) return fail('PT409', 409)
+        return request.url.pathname.endsWith('/reminders')
+          ? answerPage([{ ...reminders[0], id: 'r', item_id: ITEM_ID }], new URL('https://x.test'))
+          : byTable(request)
+      }
+      await setDeleted(item, false)
+      expect(queryClient.getQueryData(queryKeys.items)).toMatchObject([
+        { title: 'Theirs', rev: 4, reminders },
+      ])
+    })
+
+    test('deleting succeeds when it is in the trash already', async () => {
+      stored = createStored({ rev: 2, deleted_at: DELETED })
+      queryClient.setQueryData(queryKeys.items, [createStored()])
+      const byTable = answer
+      answer = (request) =>
+        request.url.pathname.endsWith('/set_item_deleted') ? fail('PT409', 409) : byTable(request)
+      await expect(setDeleted(createStored(), true)).resolves.toMatchObject({ rev: 2 })
+      expect(queryClient.getQueryData(queryKeys.items)).toEqual([])
+    })
+
+    test('a change by another device is still a conflict', async () => {
+      stored = createStored({ rev: 2, title: 'Theirs' })
+      const byTable = answer
+      answer = (request) =>
+        request.url.pathname.endsWith('/set_item_deleted') ? fail('PT409', 409) : byTable(request)
+      await expect(setDeleted(createStored(), true)).rejects.toBeInstanceOf(ConflictError)
+    })
+  })
+
+  test('an answer that stops halfway ends with an error', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', () =>
+        Promise.resolve(new Response(new ReadableStream({ start: () => undefined }))),
+      )
+      const saving = save({ item: createStored(), fields: FIELDS, tried: [] })
+      const check = expect(saving).rejects.toMatchObject({ code: '' })
+      await vi.advanceTimersByTimeAsync(30_000)
+      await check
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

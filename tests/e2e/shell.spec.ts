@@ -5,6 +5,7 @@ const PHONE = { width: 390, height: 844 }
 const MAC = { width: 1440, height: 900 }
 
 test.beforeEach(async ({ context, page }) => {
+  await mockSupabase(page)
   await startSignedIn(context)
   await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'))
 })
@@ -24,11 +25,13 @@ for (const [colorScheme, phoneBg, macBg] of [
       await page.setViewportSize(PHONE)
       await page.goto('/')
       await expect(page.getByRole('heading', { name: 'December', exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Show year 2026' })).toBeDisabled()
-      for (const name of ['Change view', 'Search', 'Add', 'Today']) {
+      await expect(page.getByRole('link', { name: 'Year 2026' })).toBeVisible()
+      for (const name of ['View: List', 'Today']) {
         await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
       }
-      await expect(page.getByRole('link', { name: 'Calendars' })).toBeVisible()
+      for (const name of ['Search', 'Add', 'Calendars']) {
+        await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+      }
       expect(await background(page, '[data-layout="phone"]')).toBe(phoneBg)
     })
 
@@ -46,47 +49,81 @@ for (const [colorScheme, phoneBg, macBg] of [
   })
 }
 
+const PATHS = [
+  '/',
+  '/day/2026-12-29',
+  '/year/2026',
+  '/tasks',
+  '/new',
+  '/items/20000000-0000-4000-8000-000000000009',
+  '/items/20000000-0000-4000-8000-000000000009/edit',
+  '/search',
+  '/calendars',
+  '/calendars/new',
+  '/calendars/10000000-0000-4000-8000-000000000001',
+  '/settings',
+]
+
 test('the month comes from the device timezone', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-31T18:00:00Z'))
   await page.setViewportSize(PHONE)
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'January' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Show year 2027' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Year 2027' })).toBeVisible()
 })
 
 test('phone touch targets are at least 44 by 44', async ({ page }) => {
-  await mockSupabase(page)
   await page.setViewportSize({ width: 320, height: 568 })
-  for (const path of ['/', '/tasks', '/calendars', '/settings']) {
+  for (const path of PATHS) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    for (const target of await page.locator('a, button').all()) {
+    // The form replaces the page that waits for the data.
+    await page.waitForLoadState('networkidle')
+    for (const target of await page
+      // Not the items of the timeline, because their height is their duration.
+      .locator('a:not([aria-hidden] *, [aria-label=Timeline] *), button:not([aria-hidden] *)')
+      .all()) {
       const box = await target.boundingBox()
       const name = await target.evaluate((e) => e.ariaLabel ?? e.textContent)
-      expect(box?.width, `${name} width`).toBeGreaterThanOrEqual(44)
-      expect(box?.height, `${name} height`).toBeGreaterThanOrEqual(44)
+      // WebKit gives 43.999998 for 44 in a page that slides in.
+      expect(Math.round((box?.width ?? 0) * 100) / 100, `${name} width`).toBeGreaterThanOrEqual(44)
+      expect(Math.round((box?.height ?? 0) * 100) / 100, `${name} height`).toBeGreaterThanOrEqual(
+        44,
+      )
     }
   }
 })
 
 test('no horizontal overflow', async ({ page }) => {
-  await mockSupabase(page)
-  for (const width of [320, 390, 768, 1440]) {
+  test.setTimeout(180_000)
+  for (const width of [320, 375, 402, 430, 768, 1440]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const path of ['/', '/tasks', '/calendars', '/settings', '/nope']) {
+    for (const path of [...PATHS, '/nope']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-      // Checks every element, because the shells clip or scroll inside the page.
-      const overflowing = await page.evaluate(() =>
-        [...document.querySelectorAll('body, body *')]
+      await page.waitForLoadState('networkidle')
+      // Checks every element, because the shells clip or scroll inside the page. Months and days are
+      // meant to be swiped sideways: what holds them must fit, and so must the content of each one.
+      const overflowing = await page.evaluate(() => {
+        const swiped = '.snap-x, .snap-x > *'
+        const isCutOffText = (e: Element) => {
+          const { overflowX, whiteSpace } = getComputedStyle(e)
+          return overflowX === 'hidden' && whiteSpace === 'nowrap'
+        }
+        // A page below a sheet is scaled down.
+        const covered = '[inert][aria-hidden], [inert][aria-hidden] *'
+        return [...document.querySelectorAll(`body, body *:not(${covered})`)]
           .filter((e) => !e.classList.contains('sr-only') && !(e instanceof SVGElement))
           .filter(
             (e) =>
-              e.scrollWidth > Math.ceil(e.getBoundingClientRect().width) + 1 ||
-              e.getBoundingClientRect().right > window.innerWidth + 0.5,
+              (e.scrollWidth > Math.ceil(e.getBoundingClientRect().width) + 1 &&
+                !e.matches(swiped) &&
+                !isCutOffText(e)) ||
+              (e.getBoundingClientRect().right > window.innerWidth + 0.5 &&
+                !e.parentElement?.closest('.snap-x')),
           )
-          .map((e) => e.outerHTML.slice(0, 120)),
-      )
+          .map((e) => e.outerHTML.slice(0, 120))
+      })
       expect(overflowing, `${path} at ${width}px`).toEqual([])
     }
   }

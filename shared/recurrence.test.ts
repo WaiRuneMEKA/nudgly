@@ -40,19 +40,33 @@ describe('rules', () => {
     expect(getKeys(item, '2026-12-14', '2026-12-20')).toEqual(expected.slice(2))
   })
 
-  test('every 2 weeks counts whole weeks from Monday', () => {
+  test('every 2 weeks counts whole weeks from Sunday', () => {
     const item = createAllDay('2026-12-09', { rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU' })
     const expected = [
       '2026-12-09',
-      '2026-12-13',
+      '2026-12-20',
       '2026-12-21',
       '2026-12-23',
-      '2026-12-27',
+      '2027-01-03',
       '2027-01-04',
     ]
     expect(getKeys(item, '2026-12-01', '2027-01-04')).toEqual(expected)
-    expect(getKeys(item, '2026-12-14', '2026-12-20')).toEqual([])
+    expect(getKeys(item, '2026-12-10', '2026-12-19')).toEqual([])
     expect(getKeys(item, '2026-12-22', '2027-01-04')).toEqual(expected.slice(3))
+
+    // Two series from a Monday and from the Sunday before it take turns with different weeks.
+    const rrule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU'
+    expect(getKeys(createAllDay('2026-12-28', { rrule }), '2026-12-01', '2027-01-17')).toEqual([
+      '2026-12-28',
+      '2027-01-10',
+      '2027-01-11',
+    ])
+    expect(getKeys(createAllDay('2026-12-27', { rrule }), '2026-12-01', '2027-01-17')).toEqual([
+      '2026-12-27',
+      '2026-12-28',
+      '2027-01-10',
+      '2027-01-11',
+    ])
   })
 
   test('monthly on day 31 skips shorter months', () => {
@@ -257,6 +271,16 @@ describe('getOccurrences', () => {
     expect(getVisible(past, '2026-12-29', '2026-12-29')).toEqual(['2026-12-28', '2026-12-29'])
     const until = create('2026-12-28T17:00:00Z')
     expect(getVisible(until, '2026-12-29', '2026-12-29')).toEqual(['2026-12-29'])
+  })
+
+  test('items at the very edge of the days are found in the most distant timezones', () => {
+    // Midnight of 28 December at UTC+14, and one minute before 29 December at UTC-11
+    const first = createItem({ start_at: '2026-12-27T10:00:00Z' })
+    const last = createItem({ start_at: '2026-12-29T10:59:00Z' })
+    expect(getVisible(first, '2026-12-28', '2026-12-28', 'Pacific/Kiritimati')).toEqual(['single'])
+    expect(getVisible(last, '2026-12-28', '2026-12-28', 'Pacific/Pago_Pago')).toEqual(['single'])
+    const old = createItem({ start_at: '2020-01-01T03:00:00Z', rrule: 'FREQ=DAILY' })
+    expect(getVisible(old, '2026-12-28', '2026-12-28')).toEqual(['2026-12-28'])
   })
 
   test('a task at midnight belongs to the day that starts', () => {

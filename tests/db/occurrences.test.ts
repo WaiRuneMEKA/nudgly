@@ -62,7 +62,14 @@ function query(sql: string): unknown {
 }
 
 test('private.is_occurrence and private.list_occurrences agree with shared/recurrence.ts', () => {
-  const cases = createCases(400)
+  // Weeks that start on Sunday and on Monday give different dates here.
+  const everySecondWeek = ['2026-12-27', '2026-12-28'].map((first) => ({
+    first,
+    rule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU',
+    from: '2026-12-01',
+    to: '2027-01-17',
+  }))
+  const cases = [...everySecondWeek, ...createCases(400)]
   const values = cases
     .map(({ first, rule, from, to }, id) => `(${id}, '${first}', '${rule}', '${from}', '${to}')`)
     .join(',')
@@ -81,6 +88,10 @@ test('private.is_occurrence and private.list_occurrences agree with shared/recur
     return { is_valid: true, checked: text, listed: text }
   })
   expect(rows).toEqual(expected)
+  expect(expected.slice(0, 2).map(({ listed }) => listed)).toEqual([
+    '2026-12-27 2026-12-28 2027-01-10 2027-01-11',
+    '2026-12-28 2027-01-10 2027-01-11',
+  ])
   // The cases must not be mostly empty.
   expect(expected.filter(({ listed }) => listed !== '').length).toBeGreaterThan(200)
 }, 60_000)

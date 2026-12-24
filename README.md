@@ -6,7 +6,9 @@ A personal calendar web app for homework, projects, meetings, exams and events, 
 - Calendar views plus a Tasks page that shows what is done and what is not
 - Single user, with public sign-up turned off
 
-**Status:** early development. Login and push notifications are being tried out. There are no calendar features yet.
+**Status:** early development. The calendar on iPhone shows, adds, edits, completes and searches items, and manages
+calendars. Push notifications are being tried out. The Mac calendar, the Tasks page and editing of repeating items come
+next.
 
 **Planned stack:** TypeScript, React, Vite, Tailwind CSS, Supabase, Vercel
 

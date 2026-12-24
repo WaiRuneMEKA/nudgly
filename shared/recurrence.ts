@@ -5,6 +5,7 @@ import {
   DAY_MS,
   getLocalDate,
   getLocalMs,
+  getWeekStart,
   toInstant,
   toLocalDate,
   toLocalMs,
@@ -89,12 +90,12 @@ function getDates(
     case 'weekly': {
       // Every second week counts from the first week, so only whole periods can be skipped.
       const period = 7 * DAY_MS * rule.interval
-      const monday = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY_MS
-      searchStart = monday + Math.floor((searchStart - monday) / period) * period
+      const sunday = toLocalMs(getWeekStart(firstDate))
+      searchStart = sunday + Math.floor((searchStart - sunday) / period) * period
       options = {
         freq: RRule.WEEKLY,
         interval: rule.interval,
-        wkst: RRule.MO,
+        wkst: RRule.SU,
         byweekday: rule.weekdays.map((code) => WEEKDAY_CODES.indexOf(code)),
       }
       break
@@ -197,12 +198,25 @@ export interface VisibleDays {
   timezone: string
 }
 
+/**
+ * Whether an item clearly lies outside these days. Most items do, and calculating with timezones takes
+ * much longer than this. No timezone is more than a day away from UTC.
+ */
+function isFarAway(item: ScheduledItem, from: LocalDate, to: LocalDate): boolean {
+  const start = item.start_date ?? item.start_at
+  if (start === null) return true
+  if (Date.parse(start) > toLocalMs(to) + 3 * DAY_MS) return true
+  const end = item.end_date ?? item.end_at ?? start
+  return item.rrule === null && Date.parse(end) < toLocalMs(from) - 2 * DAY_MS
+}
+
 /** The occurrences that a calendar shows on these days, also when they start before or end after. */
 export function getOccurrences(
   item: ScheduledItem,
   states: readonly OccurrenceState[],
   { from, to, timezone }: VisibleDays,
 ): DatedOccurrence[] {
+  if (isFarAway(item, from, to)) return []
   if (item.all_day) {
     const extraDays =
       item.start_date === null || item.end_date === null

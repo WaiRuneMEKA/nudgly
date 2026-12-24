@@ -1,4 +1,4 @@
-import { addDays, getLocalDate, toLocalMs, type LocalDate } from './localTime.ts'
+import { addDays, getLocalDate, getWeekStart, type LocalDate } from './localTime.ts'
 import type { OccurrenceTime } from './recurrence.ts'
 
 /** In the order in which the Tasks page shows them, except for "completed". */
@@ -22,8 +22,9 @@ export function isOverdue(due: OccurrenceTime, now: Date, timezone: string): boo
   return due.allDay ? due.startDate < getLocalDate(now, timezone) : due.start < now
 }
 
-function getSunday(date: LocalDate): LocalDate {
-  return addDays(date, (7 - new Date(toLocalMs(date)).getUTCDay()) % 7)
+/** The last day of the week, which starts on Sunday. */
+function getSaturday(date: LocalDate): LocalDate {
+  return addDays(getWeekStart(date), 6)
 }
 
 /** The timezone is the one of the screen. Every task is in exactly one group. */
@@ -38,8 +39,8 @@ export function getDueGroup(
 
   const today = getLocalDate(now, timezone)
   const dueDate = getDueDate(task.time, timezone)
-  const sunday = getSunday(today)
+  const saturday = getSaturday(today)
   if (dueDate === today) return 'today'
-  if (dueDate <= sunday) return 'this-week'
-  return dueDate <= addDays(sunday, 7) ? 'next-week' : 'later'
+  if (dueDate <= saturday) return 'this-week'
+  return dueDate <= addDays(saturday, 7) ? 'next-week' : 'later'
 }

@@ -13,7 +13,7 @@ export function Group({ title, footer, children }: GroupProps) {
   return (
     <section className="mb-7">
       {title && <h2 className="px-4 pb-1.5 text-[13px] text-label-2 uppercase">{title}</h2>}
-      <div className="overflow-hidden rounded-[10px] bg-bg-row [&>*+*]:hairline-t">{children}</div>
+      <div className="overflow-hidden rounded-[10px] bg-bg-row row-lines">{children}</div>
       {footer && <div className="px-4 pt-1.5 text-[13px] text-label-2">{footer}</div>}
     </section>
   )
@@ -25,9 +25,10 @@ export function TextRow({ children }: { children: ReactNode }) {
   return <div className={`${ROW} justify-between gap-3`}>{children}</div>
 }
 
-export function LinkRow({ to, children }: { to: string; children: ReactNode }) {
+export function LinkRow(props: { to: string; state?: unknown; children: ReactNode }) {
+  const { to, state, children } = props
   return (
-    <Link to={to} className={`${ROW} justify-between`}>
+    <Link to={to} state={state} className={`${ROW} justify-between`}>
       {children}
       <ChevronRight aria-hidden size={18} strokeWidth={2.25} className="text-label-2" />
     </Link>

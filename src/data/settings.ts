@@ -21,8 +21,17 @@ export function updateSettingsMutation(client: AppClient) {
     mutationFn: (change: SettingsChange) =>
       // The API refuses an update without a filter. Row level security picks the only row.
       send(client.from('user_settings').update(change).not('user_id', 'is', null)),
-    onSettled: (_data, _error, _change, _result, context) =>
-      context.client.invalidateQueries({ queryKey: queryKeys.settings }),
+    async onSuccess(_data, change, _result, { client: queryClient }) {
+      // An answer that is on its way can be from before the change.
+      await queryClient.cancelQueries({ queryKey: queryKeys.settings })
+      queryClient.setQueryData<Settings | null>(
+        queryKeys.settings,
+        (settings) => settings && { ...settings, ...change },
+      )
+    },
+    onSettled: (_data, _error, _change, _result, context) => {
+      void context.client.invalidateQueries({ queryKey: queryKeys.settings })
+    },
   })
 }
 

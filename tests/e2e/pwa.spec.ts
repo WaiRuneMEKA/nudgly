@@ -126,6 +126,10 @@ test.describe('service worker', () => {
     await page.goto(origin)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 
+    // A page that is loaded later than the others
+    await page.goto(`${origin}/calendars`)
+    await expect(page.getByRole('heading', { name: 'Calendars', level: 1 })).toBeVisible()
+
     const cacheNames = await page.evaluate(() => caches.keys())
     expect(cacheNames).toHaveLength(1)
     expect(cacheNames[0]).toContain('precache')

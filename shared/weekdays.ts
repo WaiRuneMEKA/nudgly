@@ -5,13 +5,13 @@ export interface Weekday {
   isWeekend: boolean
 }
 
-/** Days in display order. The week starts on Monday. */
+/** Days in display order. The week starts on Sunday. */
 export const WEEKDAYS: readonly Weekday[] = [
+  { name: 'Sunday', short: 'Sun', letter: 'S', isWeekend: true },
   { name: 'Monday', short: 'Mon', letter: 'M', isWeekend: false },
   { name: 'Tuesday', short: 'Tue', letter: 'T', isWeekend: false },
   { name: 'Wednesday', short: 'Wed', letter: 'W', isWeekend: false },
   { name: 'Thursday', short: 'Thu', letter: 'T', isWeekend: false },
   { name: 'Friday', short: 'Fri', letter: 'F', isWeekend: false },
   { name: 'Saturday', short: 'Sat', letter: 'S', isWeekend: true },
-  { name: 'Sunday', short: 'Sun', letter: 'S', isWeekend: true },
 ]

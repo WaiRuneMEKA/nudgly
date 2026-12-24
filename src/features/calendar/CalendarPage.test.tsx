@@ -3,12 +3,29 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { MAC_LAYOUT_QUERY } from '../../app/useLayout'
+import { CalendarDataContext, type CalendarData } from '../../data/calendarData'
 import { stubMatchMedia } from '../../test/matchMedia'
 import { CalendarPage } from './CalendarPage'
 
 const WIDE_QUERY = '(min-width: 1024px)'
 
+const DATA: CalendarData = {
+  items: [],
+  isReady: true,
+  loadFailed: false,
+  retryLoading: () => undefined,
+  setCompleted: () => undefined,
+}
+
 beforeEach(() => {
+  // jsdom has no layout and cannot scroll.
+  Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+    if (typeof options !== 'object') return
+    this.scrollLeft = options.left ?? this.scrollLeft
+    this.scrollTop = options.top ?? this.scrollTop
+    this.dispatchEvent(new Event('scroll'))
+  }
+
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 12) })
 })
 
@@ -19,7 +36,9 @@ afterEach(() => {
 function renderPage() {
   render(
     <MemoryRouter>
-      <CalendarPage />
+      <CalendarDataContext value={DATA}>
+        <CalendarPage view="month" />
+      </CalendarDataContext>
     </MemoryRouter>,
   )
 }
@@ -28,7 +47,7 @@ test('shows the phone layout when the Mac query does not match', () => {
   stubMatchMedia({ [MAC_LAYOUT_QUERY]: false })
   renderPage()
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('December')
-  expect(screen.getByRole('button', { name: 'Show year 2026' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Year 2026' })).toBeTruthy()
   expect(screen.queryByRole('group', { name: 'View' })).toBeNull()
 })
 

@@ -3,10 +3,11 @@ import { createQueryClient } from '../data/queryClient'
 import { createSession, type Session } from '../features/auth/session'
 import { createPushDevice, type PushDevice } from '../features/notifications/pushDevice'
 import type { AppConfig } from '../lib/config'
-import { createAppClient } from '../lib/supabase'
+import { createAppClient, type AppClient } from '../lib/supabase'
 
 /** Everything that talks to Supabase. */
 export interface Backend {
+  client: AppClient
   session: Session
   push: PushDevice
   queryClient: QueryClient
@@ -16,6 +17,7 @@ export function createBackend(config: AppConfig): Backend {
   const client = createAppClient(config)
   const session = createSession(client)
   return {
+    client,
     session,
     push: createPushDevice(client, config.vapidPublicKey),
     queryClient: createQueryClient(session),

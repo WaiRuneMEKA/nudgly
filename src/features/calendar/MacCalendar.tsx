@@ -1,8 +1,10 @@
 import { ChevronLeft, ChevronRight, PanelLeft, Plus, Search, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { MonthTitle } from '../../../shared/monthTitle'
+import { formatMonth, getYear } from '../../../shared/dateNames'
+import type { LocalDate } from '../../../shared/localTime'
 import { WEEKDAYS } from '../../../shared/weekdays'
+import { LayerLink } from '../../components/LayerLink'
 import { SegmentedControl } from '../../components/SegmentedControl'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 
@@ -19,7 +21,7 @@ function useSidebar() {
   return { isOpen, toggle }
 }
 
-export function MacCalendar({ title }: { title: MonthTitle }) {
+export function MacCalendar({ date }: { date: LocalDate }) {
   const sidebar = useSidebar()
 
   return (
@@ -44,13 +46,13 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
             </button>
           </div>
           <h2 className="px-4 pt-1 text-[11px] font-semibold text-label-2">CALENDARS</h2>
-          <Link
+          <LayerLink
             to="/settings"
             className="mx-2 mt-auto mb-2 flex h-7 items-center gap-1.5 rounded-md px-2"
           >
             <Settings aria-hidden size={16} strokeWidth={1.75} />
             Settings
-          </Link>
+          </LayerLink>
         </aside>
       )}
 
@@ -72,13 +74,13 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
                 Tasks
               </Link>
               {!sidebar.isOpen && (
-                <Link
+                <LayerLink
                   to="/settings"
                   aria-label="Settings"
                   className="flex size-7 items-center justify-center rounded-md"
                 >
                   <Settings aria-hidden size={18} strokeWidth={1.75} />
-                </Link>
+                </LayerLink>
               )}
             </div>
             <SegmentedControl label="View" options={VIEWS} selected="Month" size="compact" />
@@ -94,7 +96,7 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
 
           <div className="flex h-12 items-center justify-between px-3">
             <h1 className="text-[28px] leading-none">
-              <span className="font-bold">{title.month}</span> {title.year}
+              <span className="font-bold">{formatMonth(date)}</span> {getYear(date)}
             </h1>
             <div className="flex gap-1.5">
               <button
@@ -133,7 +135,8 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
         </header>
 
         <main className="grid flex-1 grid-cols-7">
-          <div className="col-span-2 col-start-6 bg-mac-weekend" />
+          <div className="col-start-1 bg-mac-weekend" />
+          <div className="col-start-7 bg-mac-weekend" />
         </main>
       </div>
     </div>

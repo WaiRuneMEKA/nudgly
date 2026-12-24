@@ -3,6 +3,7 @@ import {
   addDays,
   countDays,
   getLocalDate,
+  getLocalMs,
   isLocalDate,
   toExclusiveEnd,
   toInclusiveEnd,
@@ -75,4 +76,19 @@ describe('toInstant', () => {
   test('refuses an unknown timezone', () => {
     expect(() => at('2026-12-28T09:00', 'Mars/Olympus')).toThrow('Unknown timezone')
   })
+})
+
+test('clocks that change at a quarter of an hour are followed to the minute', () => {
+  const show = (instant: string, zone: string) =>
+    new Date(getLocalMs(new Date(instant), zone)).toISOString().slice(11, 16)
+  // Lord Howe moves by half an hour, at 15:00 UTC.
+  expect(show('2026-04-04T14:59:00Z', 'Australia/Lord_Howe')).toBe('01:59')
+  expect(show('2026-04-04T15:01:00Z', 'Australia/Lord_Howe')).toBe('01:31')
+  expect(show('2026-10-03T15:29:00Z', 'Australia/Lord_Howe')).toBe('01:59')
+  expect(show('2026-10-03T15:31:00Z', 'Australia/Lord_Howe')).toBe('02:31')
+  // Not at a quarter: the first reading must not count for the next minute.
+  expect(show('2010-11-07T02:30:00Z', 'America/St_Johns')).toBe('00:00')
+  expect(show('2010-11-07T02:32:00Z', 'America/St_Johns')).toBe('23:02')
+  expect(show('1920-03-31T17:17:00Z', 'Asia/Bangkok')).toBe('23:59')
+  expect(show('1920-03-31T17:18:00Z', 'Asia/Bangkok')).toBe('00:18')
 })

@@ -1,15 +1,28 @@
-import { toDataError } from './errors'
+import { withTimeout } from '../lib/withTimeout'
+import { DataError, toDataError } from './errors'
+
+/**
+ * The client ends requests without an answer earlier. This also covers what its limit does not: an
+ * answer that stops halfway, and waiting for a new session.
+ */
+const LIMIT_MS = 25_000
 
 interface Failure {
   data: null
   error: { code: string }
 }
 
+/** What was sent may still have arrived. */
+const answer = <Answer>(request: PromiseLike<Answer>): Promise<Answer> =>
+  withTimeout(request, LIMIT_MS).catch(() => {
+    throw new DataError('')
+  })
+
 /** Returns the data of a request, or throws a DataError. */
 export async function send<Data>(
   request: PromiseLike<{ data: Data; error: null } | Failure>,
 ): Promise<Data> {
-  const result = await request
+  const result = await answer(request)
   if (result.error) throw toDataError(result.error)
   return result.data
 }
@@ -30,7 +43,7 @@ export async function readAll<Row>(
 ): Promise<Row[]> {
   const rows: Row[] = []
   for (;;) {
-    const page = await readPage(rows.at(-1))
+    const page = await answer(readPage(rows.at(-1)))
     if (page.error) throw toDataError(page.error)
     rows.push(...page.data)
     if (page.data.length === 0 || page.data.length >= (page.count ?? Infinity)) return rows
