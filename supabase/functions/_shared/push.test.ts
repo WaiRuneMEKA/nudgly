@@ -4,6 +4,7 @@ import {
   isAllowedEndpoint,
   readVapidKeys,
   sendPush,
+  toDeclarativeMessage,
   type PushMessage,
   type StoredSubscription,
 } from './push.ts'
@@ -82,16 +83,49 @@ Deno.test('the device can decrypt the message and the VAPID token is valid', asy
   assert.equal(headers.get('ttl'), '120')
   assert.equal(headers.get('urgency'), 'high')
   assert.equal(headers.get('content-encoding'), 'aes128gcm')
+  // Two content types would show up here as one value with a comma.
+  assert.equal(headers.get('content-type'), 'application/notification+json')
 
   const body = init.body as Uint8Array
   assert.ok(body.byteLength <= 4096)
-  assert.deepEqual(JSON.parse(await device.decrypt(body)), message)
+  assert.equal(
+    await device.decrypt(body),
+    '{"web_push":8030,"notification":{"title":"Nudgly","body":"ทดสอบ and a test",' +
+      '"navigate":"https://nudgly.vercel.app/tasks","tag":"test"}}',
+  )
 
   const claims = await verifyVapid(headers.get('authorization') ?? '', vapid.publicKey)
   assert.equal(claims.aud, 'https://web.push.apple.com')
   assert.equal(claims.sub, 'https://nudgly.example')
   const hoursLeft = (claims.exp - Date.now() / 1000) / 3600
   assert.ok(hoursLeft > 0 && hoursLeft < 24, `expires in ${hoursLeft} hours`)
+})
+
+Deno.test('a link stays inside the app', async () => {
+  const navigate = (url: string) =>
+    (JSON.parse(toDeclarativeMessage({ ...message, url })) as { notification: { navigate: string } })
+      .notification.navigate
+  assert.equal(navigate('/'), 'https://nudgly.vercel.app/')
+  assert.equal(navigate('/item/1?x=2#y'), 'https://nudgly.vercel.app/item/1?x=2#y')
+
+  const vapid = await createVapidKeys()
+  const device = await createDevice('a', APPLE)
+  const service = fakePushService(() => new Response(null, { status: 201 }))
+  for (const url of [
+    'https://example.com/tasks',
+    '//example.com',
+    '/\\example.com',
+    '/.//example.com',
+    'tasks',
+    '',
+  ]) {
+    await assert.rejects(
+      sendPush([device.subscription], { ...message, url }, { vapid, fetch: service.fetch }),
+      /inside the app/,
+      url,
+    )
+  }
+  assert.equal(service.requests.length, 0)
 })
 
 Deno.test('a blocked endpoint or a bad key never causes a request', async () => {

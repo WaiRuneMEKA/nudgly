@@ -8,7 +8,7 @@ export interface StoredSubscription {
   auth: string
 }
 
-/** What src/sw.ts receives. The encrypted message can hold about 3.9 KB. */
+/** The encrypted message can hold about 3.9 KB. */
 export interface PushMessage {
   title: string
   body: string
@@ -16,6 +16,29 @@ export interface PushMessage {
   url: string
   /** A notification replaces an earlier one with the same tag. */
   tag: string
+}
+
+/** Where the app is served. Links in notifications never leave it. */
+const APP_ORIGIN = 'https://nudgly.vercel.app'
+
+function toAppUrl(path: string): string {
+  const url = path.startsWith('/') ? URL.parse(path, APP_ORIGIN) : null
+  if (url?.origin !== APP_ORIGIN || url.pathname.startsWith('//')) {
+    throw new Error('A notification must open a path inside the app')
+  }
+  return url.href
+}
+
+/**
+ * A Declarative Web Push message. iOS 18.4 and later shows it and opens the URL without the service
+ * worker. The URL must be absolute, because the system reads it without knowing the app's address.
+ * Other browsers pass the same text to src/sw.ts, which reads it with shared/pushMessage.ts.
+ */
+export function toDeclarativeMessage({ title, body, url, tag }: PushMessage): string {
+  return JSON.stringify({
+    web_push: 8030,
+    notification: { title, body, navigate: toAppUrl(url), tag },
+  })
 }
 
 export interface VapidKeys {
@@ -100,7 +123,7 @@ export interface SendOptions {
 
 async function sendOne(
   subscription: StoredSubscription,
-  message: PushMessage,
+  data: string,
   { vapid, ttlSeconds = 3600, timeoutMs = 10_000, fetch: send = fetch }: SendOptions,
 ): Promise<PushStatus> {
   const { endpoint, p256dh, auth } = subscription
@@ -109,7 +132,7 @@ async function sendOne(
   let request: Awaited<ReturnType<typeof buildPushPayload>>
   try {
     request = await buildPushPayload(
-      { data: JSON.stringify(message), options: { ttl: ttlSeconds, urgency: 'high' } },
+      { data, options: { ttl: ttlSeconds, urgency: 'high' } },
       { endpoint, expirationTime: null, keys: { p256dh, auth } },
       vapid,
     )
@@ -120,7 +143,8 @@ async function sendOne(
   try {
     const response = await send(endpoint, {
       method: 'POST',
-      headers: request.headers,
+      // Replaces the content type of the library, which writes its header names in lower case too.
+      headers: { ...request.headers, 'content-type': 'application/notification+json' },
       body: request.body,
       // A redirect could lead to a host that is not on the list.
       redirect: 'manual',
@@ -135,15 +159,17 @@ async function sendOne(
   }
 }
 
-export function sendPush(
+/** Rejects before anything is sent when the message has a path outside the app. */
+export async function sendPush(
   subscriptions: StoredSubscription[],
   message: PushMessage,
   options: SendOptions,
 ): Promise<PushResult[]> {
-  return Promise.all(
+  const data = toDeclarativeMessage(message)
+  return await Promise.all(
     subscriptions.map(async (subscription) => ({
       id: subscription.id,
-      status: await sendOne(subscription, message, options),
+      status: await sendOne(subscription, data, options),
     })),
   )
 }

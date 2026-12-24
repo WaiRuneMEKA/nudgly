@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { toAppPath } from './appPath'
+import { toAppPath, urlToAppPath } from './appPath'
 
 const ORIGIN = 'https://nudgly.example'
 
@@ -30,4 +30,33 @@ test.each([
   { url: '/tasks' },
 ])('%s is refused', (value) => {
   expect(toAppPath(value, ORIGIN)).toBeNull()
+})
+
+test.each([
+  ['https://nudgly.example', '/'],
+  ['https://nudgly.example/tasks', '/tasks'],
+  ['https://nudgly.example/item/1?occurrence=2026-12-28#notes', '/item/1?occurrence=2026-12-28#notes'],
+  ['https://nudgly.example:443/tasks', '/tasks'],
+])('the URL %s leads to %s', (value, expected) => {
+  expect(urlToAppPath(value, ORIGIN)).toBe(expected)
+})
+
+test.each([
+  'https://example.com/tasks',
+  'https://nudgly.example.com/tasks',
+  'https://nudgly.example@example.com/tasks',
+  'https://sub.nudgly.example/tasks',
+  'https://nudgly.example:8443/tasks',
+  'http://nudgly.example/tasks',
+  'https://nudgly.example//example.com',
+  'https://nudgly.example/.//example.com',
+  'javascript:alert(1)',
+  '/tasks',
+  '//nudgly.example/tasks',
+  '',
+  null,
+  undefined,
+  42,
+])('the URL %s is refused', (value) => {
+  expect(urlToAppPath(value, ORIGIN)).toBeNull()
 })

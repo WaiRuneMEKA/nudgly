@@ -134,6 +134,19 @@ test.describe('service worker', () => {
     await expect(page.goto(`${origin}/api/keepalive`)).rejects.toThrow()
   })
 
+  test('a full page load of /tasks opens Tasks, like a tapped notification on iOS', async ({
+    page,
+  }) => {
+    await page.goto(`${origin}/settings`)
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+    await waitForServiceWorker(page)
+
+    await page.goto(`${origin}/tasks`)
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
+    await expect(page.getByText('No Tasks')).toBeVisible()
+    await expect(page).toHaveURL(`${origin}/tasks`)
+  })
+
   test('only the tab where Update was pressed reloads', async ({ context }) => {
     const first = await context.newPage()
     await first.goto(origin)

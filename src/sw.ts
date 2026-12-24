@@ -38,7 +38,9 @@ function readPushText(data: PushMessageData | null): string {
   }
 }
 
-// Every push must end in a visible notification, or iOS takes the permission away.
+// Browsers with Declarative Web Push (iOS 18.4 and later) show the message themselves and do not
+// send this event. In the others every push must end in a visible notification, or the browser may
+// take the permission away.
 self.addEventListener('push', (event) => {
   const { title, body, url, tag } = parsePushMessage(readPushText(event.data), self.location.origin)
   event.waitUntil(
@@ -69,6 +71,9 @@ async function openApp(path: string) {
   }
 }
 
+// Not used for declarative messages on iOS: there the system opens the URL of the message itself.
+// That is why they are declarative, because iOS often does not send this event to an installed app
+// (WebKit bugs 268797 and 282935).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const data: unknown = event.notification.data

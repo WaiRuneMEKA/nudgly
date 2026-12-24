@@ -60,6 +60,8 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
   tap handler, with nothing awaited before it.
+- Pushes are declarative (`web_push: 8030`), because iOS often does not tell the service worker about
+  a tapped notification. The system opens `navigate` itself, so that URL must be absolute.
 - Never reload the page for an update unless the user pressed Update in that tab.
 - Colors come from the tokens. The look is a classic flat calendar: no cards, gradients, glass or
   heavy shadows. UI text is in English.

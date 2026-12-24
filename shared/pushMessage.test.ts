@@ -2,7 +2,6 @@ import { expect, test } from 'vitest'
 import { parsePushMessage } from './pushMessage'
 
 const ORIGIN = 'https://nudgly.example'
-const parse = (text: string) => parsePushMessage(text, ORIGIN)
 const FALLBACK = {
   title: 'Nudgly',
   body: 'Open the app to see what is new.',
@@ -10,24 +9,47 @@ const FALLBACK = {
   tag: undefined,
 }
 
+const parse = (text: string) => parsePushMessage(text, ORIGIN)
+const parseNotification = (notification: unknown) =>
+  parse(JSON.stringify({ web_push: 8030, notification }))
+
 test('reads a complete message', () => {
-  const message = { title: 'Lab report', body: 'Due today', url: '/tasks?x=1', tag: 'job-1' }
-  expect(parse(JSON.stringify(message))).toEqual(message)
+  expect(
+    parseNotification({
+      title: 'Lab report',
+      body: 'Due today',
+      navigate: 'https://nudgly.example/tasks?x=1',
+      tag: 'job-1',
+    }),
+  ).toEqual({ title: 'Lab report', body: 'Due today', url: '/tasks?x=1', tag: 'job-1' })
 })
 
-test.each(['', 'plain text', '{"title":', 'null', '42', '[]', '{}', '{"title":5,"body":{}}'])(
-  'shows a general notification for %j',
-  (text) => {
-    expect(parse(text)).toEqual(FALLBACK)
-  },
-)
+test.each([
+  '',
+  'plain text',
+  '{"web_push":8030,"notification":{"title":',
+  'null',
+  '42',
+  '[]',
+  '{}',
+  '{"web_push":8030}',
+  '{"web_push":8030,"notification":null}',
+  '{"web_push":8030,"notification":"text"}',
+  '{"web_push":8030,"notification":{"title":5,"body":{},"navigate":[]}}',
+  // The format before declarative messages.
+  '{"title":"Exam","body":"Tomorrow","url":"/tasks"}',
+])('shows a general notification for %j', (text) => {
+  expect(parse(text)).toEqual(FALLBACK)
+})
 
 test('fills in only what is missing', () => {
-  expect(parse('{"title":"Exam"}')).toEqual({ ...FALLBACK, title: 'Exam', body: '' })
-  expect(parse('{"body":"Tomorrow"}')).toEqual({ ...FALLBACK, body: 'Tomorrow' })
+  expect(parseNotification({ title: 'Exam' })).toEqual({ ...FALLBACK, title: 'Exam', body: '' })
+  expect(parseNotification({ body: 'Tomorrow' })).toEqual({ ...FALLBACK, body: 'Tomorrow' })
 })
 
-test('a link to another site opens the start page instead', () => {
-  expect(parse('{"title":"Exam","url":"https://example.com"}').url).toBe('/')
-  expect(parse('{"title":"Exam","url":"//example.com"}').url).toBe('/')
-})
+test.each(['https://example.com/tasks', '//example.com', '/tasks', 'https://nudgly.example//x.com'])(
+  'opens the start page instead of %s',
+  (navigate) => {
+    expect(parseNotification({ title: 'Exam', navigate }).url).toBe('/')
+  },
+)

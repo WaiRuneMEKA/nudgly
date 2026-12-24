@@ -72,14 +72,24 @@ test('every push shows a notification, also an empty or malformed one', async ({
   const readShown = await recordNotifications(context)
   const deliver = await connectPush(page)
   const general = { title: 'Nudgly', body: 'Open the app to see what is new.', data: { url: '/' } }
+  const createMessage = (navigate: string) =>
+    JSON.stringify({
+      web_push: 8030,
+      notification: { title: 'Nudgly', body: 'Test', navigate, tag: navigate },
+    })
+  const { origin } = new URL(page.url())
   const expected: Shown[] = []
   for (const [message, notification] of [
     [
-      JSON.stringify({ title: 'Nudgly', body: 'Test', url: '/tasks', tag: 'a' }),
+      createMessage(`${origin}/tasks`),
       { title: 'Nudgly', body: 'Test', data: { url: '/tasks' } },
     ],
+    [
+      createMessage('https://example.com/tasks'),
+      { title: 'Nudgly', body: 'Test', data: { url: '/' } },
+    ],
     ['', general],
-    ['{"title":', general],
+    ['{"web_push":8030,"notification":{', general],
   ] as const) {
     await deliver(message)
     expected.push(notification)
