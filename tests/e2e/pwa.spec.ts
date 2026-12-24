@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { startSignedIn } from './supabase.ts'
 
 interface Manifest {
   id: string
@@ -73,7 +74,9 @@ test.describe('service worker', () => {
   let version: number
 
   // Serves the production build with a service worker that can change between requests.
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
+    // Expired, the hardest case offline: the app must open although nothing can renew the session.
+    await startSignedIn(context, { expiresAt: 1 })
     version = 1
     const worker = await readFile('dist/sw.js', 'utf8')
     server = createServer((request, response) => {

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, PanelLeft, Plus, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, PanelLeft, Plus, Search, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { MonthTitle } from '../../../shared/monthTitle'
@@ -31,7 +31,7 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
         <aside
           id="sidebar"
           aria-label="Sidebar"
-          className="hairline-r w-55 shrink-0 bg-bg-grouped pt-safe-top"
+          className="hairline-r flex w-55 shrink-0 flex-col bg-bg-grouped pt-safe-top"
         >
           <div className="flex h-13 items-center px-3">
             <button
@@ -44,6 +44,13 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
             </button>
           </div>
           <h2 className="px-4 pt-1 text-[11px] font-semibold text-label-2">CALENDARS</h2>
+          <Link
+            to="/settings"
+            className="mx-2 mt-auto mb-2 flex h-7 items-center gap-1.5 rounded-md px-2"
+          >
+            <Settings aria-hidden size={16} strokeWidth={1.75} />
+            Settings
+          </Link>
         </aside>
       )}
 
@@ -64,6 +71,15 @@ export function MacCalendar({ title }: { title: MonthTitle }) {
               <Link to="/tasks" className="flex h-7 items-center rounded-md bg-control px-3">
                 Tasks
               </Link>
+              {!sidebar.isOpen && (
+                <Link
+                  to="/settings"
+                  aria-label="Settings"
+                  className="flex size-7 items-center justify-center rounded-md"
+                >
+                  <Settings aria-hidden size={18} strokeWidth={1.75} />
+                </Link>
+              )}
             </div>
             <SegmentedControl label="View" options={VIEWS} selected="Month" size="compact" />
             <button

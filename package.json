@@ -7,6 +7,7 @@
     "node": "26.x"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -28,6 +29,7 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.1",
     "jsdom": "^31.3.0",
+    "supabase": "^3.8.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
@@ -46,8 +48,14 @@
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
+    "test:functions": "export DENO_NO_PACKAGE_JSON=1 && deno check --quiet --no-lock supabase/functions && deno lint --quiet --rules-exclude=no-import-prefix supabase/functions && deno test --quiet --no-lock --no-check --allow-env supabase/functions",
+    "db:start": "supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,logflare,vector,supavisor",
+    "db:stop": "supabase stop",
+    "test:db": "supabase test db",
     "test:e2e": "playwright test",
-    "check": "npm run typecheck && npm run lint && npm run test",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run test:functions",
+    "secrets:generate": "node scripts/generate-secrets.ts",
+    "secrets:copy-dispatch": "node scripts/copy-dispatch-secret.ts",
     "icons": "node scripts/render-icons.ts"
   }
 }

@@ -5,6 +5,8 @@ import {
   type PrecacheEntry,
 } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
+import { toAppPath } from '../shared/appPath'
+import { parsePushMessage } from '../shared/pushMessage'
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: (PrecacheEntry | string)[]
@@ -26,4 +28,50 @@ self.addEventListener('message', (event: ExtendableMessageEvent) => {
   if (typeof data === 'object' && data !== null && 'type' in data && data.type === 'SKIP_WAITING') {
     void self.skipWaiting()
   }
+})
+
+function readPushText(data: PushMessageData | null): string {
+  try {
+    return data?.text() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+// Every push must end in a visible notification, or iOS takes the permission away.
+self.addEventListener('push', (event) => {
+  const { title, body, url, tag } = parsePushMessage(readPushText(event.data), self.location.origin)
+  event.waitUntil(
+    self.registration
+      .showNotification(title, {
+        body,
+        icon: '/icons/icon-192.png',
+        data: { url },
+        ...(tag !== undefined && { tag }),
+      })
+      .catch(() => self.registration.showNotification(title)),
+  )
+})
+
+async function openApp(path: string) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  const existing = windows.find((client) => client.visibilityState === 'visible') ?? windows[0]
+  if (!existing) {
+    await self.clients.openWindow(path)
+    return
+  }
+  // The page changes the route itself (src/lib/notificationClicks.ts), which keeps its state.
+  existing.postMessage({ type: 'OPEN_PATH', path })
+  try {
+    await existing.focus()
+  } catch {
+    await self.clients.openWindow(path)
+  }
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const data: unknown = event.notification.data
+  const url = typeof data === 'object' && data !== null && 'url' in data ? data.url : undefined
+  event.waitUntil(openApp(toAppPath(url, self.location.origin) ?? '/'))
 })

@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { mockSupabase, startSignedIn } from './supabase.ts'
 
 const PHONE = { width: 390, height: 844 }
 const MAC = { width: 1440, height: 900 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ context, page }) => {
+  await startSignedIn(context)
   await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'))
 })
 
@@ -23,9 +25,10 @@ for (const [colorScheme, phoneBg, macBg] of [
       await page.goto('/')
       await expect(page.getByRole('heading', { name: 'December', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Show year 2026' })).toBeDisabled()
-      for (const name of ['Change view', 'Search', 'Add', 'Today', 'Calendars']) {
+      for (const name of ['Change view', 'Search', 'Add', 'Today']) {
         await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
       }
+      await expect(page.getByRole('link', { name: 'Calendars' })).toBeVisible()
       expect(await background(page, '[data-layout="phone"]')).toBe(phoneBg)
     })
 
@@ -52,8 +55,9 @@ test('the month comes from the device timezone', async ({ page }) => {
 })
 
 test('phone touch targets are at least 44 by 44', async ({ page }) => {
+  await mockSupabase(page)
   await page.setViewportSize({ width: 320, height: 568 })
-  for (const path of ['/', '/tasks']) {
+  for (const path of ['/', '/tasks', '/calendars', '/settings']) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     for (const target of await page.locator('a, button').all()) {
@@ -66,9 +70,10 @@ test('phone touch targets are at least 44 by 44', async ({ page }) => {
 })
 
 test('no horizontal overflow', async ({ page }) => {
+  await mockSupabase(page)
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const path of ['/', '/tasks', '/nope']) {
+    for (const path of ['/', '/tasks', '/calendars', '/settings', '/nope']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       // Checks every element, because the shells clip or scroll inside the page.

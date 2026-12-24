@@ -46,9 +46,9 @@ export function PhoneCalendar({ title }: { title: MonthTitle }) {
           <button type="button" disabled className="justify-self-start px-4">
             Today
           </button>
-          <button type="button" disabled className="justify-self-center px-4">
+          <Link to="/calendars" className="flex items-center justify-self-center px-4">
             Calendars
-          </button>
+          </Link>
           <Link to="/tasks" className="flex items-center justify-self-end px-4">
             Tasks
           </Link>

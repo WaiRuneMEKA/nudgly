@@ -6,7 +6,15 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig([
-  globalIgnores(['dist', 'dev-dist', 'coverage', 'playwright-report', 'test-results']),
+  globalIgnores([
+    'dist',
+    'dev-dist',
+    'coverage',
+    'playwright-report',
+    'test-results',
+    // Runs in Deno, so `deno check` and `deno lint` cover it: npm run test:functions
+    'supabase/functions',
+  ]),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

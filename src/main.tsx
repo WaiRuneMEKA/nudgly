@@ -2,7 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './app/App'
+import { createBackend } from './app/backend'
 import { createAppUpdater, type AppUpdater } from './lib/appUpdater'
+import { readConfig } from './lib/config'
+import { createNotificationClicks, type NotificationClicks } from './lib/notificationClicks'
 import './styles/index.css'
 
 const root = document.getElementById('root')
@@ -20,10 +23,18 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void updater.start()
 }
 
+let notificationClicks: NotificationClicks | undefined
+if ('serviceWorker' in navigator) {
+  notificationClicks = createNotificationClicks(navigator.serviceWorker)
+}
+
+const result = readConfig(import.meta.env)
+const backend = 'config' in result ? createBackend(result.config) : result
+
 createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
-      <App updater={updater} />
+      <App backend={backend} updater={updater} notificationClicks={notificationClicks} />
     </BrowserRouter>
   </StrictMode>,
 )
