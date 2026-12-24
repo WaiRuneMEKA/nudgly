@@ -14,6 +14,8 @@ export default defineConfig([
     'test-results',
     // Runs in Deno, so `deno check` and `deno lint` cover it: npm run test:functions
     'supabase/functions',
+    // Generated: npm run db:types
+    'src/lib/database.types.ts',
   ]),
   js.configs.recommended,
   {

@@ -7,11 +7,14 @@
     "node": "26.x"
   },
   "dependencies": {
+    "@date-fns/tz": "^1.5.0",
     "@supabase/supabase-js": "^2.121.0",
+    "@tanstack/react-query": "^5.108.9",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.5"
+    "react-router": "^8.5.5",
+    "rrule": "^2.8.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -47,11 +50,13 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",
-    "test": "vitest run",
-    "test:functions": "export DENO_NO_PACKAGE_JSON=1 && deno check --quiet --no-lock supabase/functions && deno lint --quiet --rules-exclude=no-import-prefix supabase/functions && deno test --quiet --no-lock --no-check --allow-env supabase/functions",
+    "test": "vitest run && npm run test:timezones",
+    "test:timezones": "TZ=Asia/Bangkok vitest run --environment node shared && TZ=America/Los_Angeles vitest run --environment node shared && TZ=Pacific/Kiritimati vitest run --environment node shared",
+    "test:functions": "export DENO_NO_PACKAGE_JSON=1 && deno check --quiet --no-lock --config supabase/functions/deno.json supabase/functions && deno lint --quiet --config supabase/functions/deno.json --rules-exclude=no-import-prefix supabase/functions && deno test --quiet --no-lock --no-check --allow-env --config supabase/functions/deno.json supabase/functions",
     "db:start": "supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,logflare,vector,supavisor",
     "db:stop": "supabase stop",
-    "test:db": "supabase test db",
+    "db:types": "node scripts/database-types.ts",
+    "test:db": "supabase test db && npm run db:types -- --check && vitest run --config vitest.db.config.ts",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run test && npm run test:functions",
     "secrets:generate": "node scripts/generate-secrets.ts",

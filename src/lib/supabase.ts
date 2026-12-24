@@ -1,26 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { AppConfig } from './config'
-
-type PushSubscriptionInsert = Record<'endpoint' | 'p256dh' | 'auth' | 'device_name', string>
-type PushSubscriptionRow = PushSubscriptionInsert &
-  Record<'id' | 'user_id' | 'created_at', string> &
-  Record<'last_success_at', string | null>
-
-/** Only what the app uses so far. Must match supabase/migrations. */
-export interface Database {
-  public: {
-    Tables: {
-      push_subscriptions: {
-        Row: PushSubscriptionRow
-        Insert: PushSubscriptionInsert
-        Update: Partial<PushSubscriptionInsert>
-        Relationships: []
-      }
-    }
-    Views: Record<string, never>
-    Functions: Record<string, never>
-  }
-}
+import type { Database } from './database.types'
 
 export type AppClient = SupabaseClient<Database>
 

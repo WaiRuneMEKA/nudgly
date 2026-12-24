@@ -56,5 +56,6 @@ macOS clipboard.
 | `npm run check` | Typecheck, lint and unit tests, including the Edge Functions |
 | `npm run test:e2e` | Browser tests (first run `npx playwright install chromium webkit`) |
 | `npm run db:start` / `db:stop` | Local Supabase, needs Docker or a compatible runtime |
-| `npm run test:db` | Database tests (pgTAP) against the local Supabase |
+| `npm run test:db` | Database and data layer tests against the local Supabase |
+| `npm run db:types` | Generate the database types from the local Supabase |
 | `npm run icons` | Render the PNG icons from their SVG sources |

@@ -17,7 +17,8 @@ Use the Node.js version in `.nvmrc` (`nvm use`). The Edge Function checks need D
 | `npm run test:e2e` | Build, then Playwright in Chromium and WebKit |
 | `npm run test:functions` | Typecheck, lint and unit tests of the Edge Functions (Deno) |
 | `npm run db:start`, `db:stop` | Small local Supabase stack, needs a Docker-compatible runtime |
-| `npm run test:db` | pgTAP tests against the local stack |
+| `npm run test:db` | Against the local stack: pgTAP, generated types up to date, data layer (`tests/db/`) |
+| `npm run db:types` | Write `src/lib/database.types.ts` from the local database, after every migration |
 | `npm run secrets:generate` | Create `supabase/functions/.env`, never overwrites it |
 | `npm run secrets:copy-dispatch` | Copy `DISPATCH_SECRET` to the macOS clipboard |
 | `npm run icons` | Render the PNG icons from `public/icon.svg` and `assets/icon-maskable.svg` |
@@ -26,17 +27,21 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 
 ## Structure
 
-- `shared/`: pure logic, no React and no DOM
+- `shared/`: pure logic, no React and no DOM. The app and the Edge Functions both use it, so files that
+  the functions import need `.ts` in their relative imports, and their packages also belong in
+  `supabase/functions/deno.json` with the version of `package.json`.
 - `src/app/`: routes and layout choice (`useLayout.ts` holds the only phone/Mac media query)
 - `src/features/`: one folder per feature
 - `src/components/`: UI used by several features
+- `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data
 - `src/lib/`: browser helpers, including `appUpdater.ts` (service worker registration and updates)
 - `src/styles/tokens.css`: design tokens for light and dark, exposed to Tailwind in `index.css`
 - `src/app/backend.ts`: creates everything that talks to Supabase
 - `src/sw.ts`: service worker, including push and notification taps
 - `supabase/migrations/`: the only place for schema changes; `supabase/tests/`: pgTAP
 - `supabase/functions/<name>/index.ts`: Edge Functions (Deno); `_shared/`: their common code, with
-  its tests next to it. Dependencies are inline `npm:` imports with exact versions.
+  its tests next to it. Dependencies are inline `npm:` imports with exact versions. A function that
+  imports from `shared/` needs the `import_map` line that `dispatch` has in `supabase/config.toml`.
 - `supabase/snippets/`: SQL to run by hand in the SQL editor
 - `tests/e2e/`: Playwright with a mocked Supabase; unit tests sit next to the code they test
 
@@ -51,11 +56,23 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - Never log or return push endpoints, their keys or notification text. Do not filter by endpoint in
   a request from the browser, because the URL ends up in server logs.
 - New tables need row level security, explicit grants (none for `anon`) and pgTAP tests.
+- Never edit a migration that is on `main`. Add a new one.
+- Users never write `user_id`, `rev`, `jobs_*` or timestamps: list the writable columns in the grants.
+  New functions are open to everyone until `revoke all ... from public, anon, authenticated, service_role`.
+  Security definers live in the `private` schema with an empty `search_path`.
+- Change items through the RPCs (`save_item` and the others). They check `expected_rev` and answer
+  `PT409` for a conflict and `PT404` for something that is gone.
+- `items.rrule` has one spelling per rule: `private.is_rrule` in SQL and `shared/repeatRule.ts` must
+  agree, and so must `private.is_occurrence` and `shared/recurrence.ts` (`tests/db/occurrences.test.ts`).
+- The API returns at most 1000 rows without an error, also of embedded rows. Read lists with `readAll`,
+  which pages by key. Read items before their reminders and states, so that a race ends in a conflict.
+- States after the UNTIL of a series stay in the database for undo. Only dates that are occurrences count.
 - Use publishable and secret keys, not the legacy `anon` and `service_role` keys.
 - `supabase db push` works on the local database unless `--remote` is given. Never run
   `supabase config push`, because `supabase/config.toml` describes the local stack.
 - All-day dates are plain `YYYY-MM-DD` values. Never turn them into a UTC midnight timestamp.
-- Pure logic goes in `shared/`, with unit tests.
+- Pure logic goes in `shared/`, with unit tests. `npm test` repeats them in three timezones. Pass the
+  current time and the timezone as arguments.
 - The week starts on Monday.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
