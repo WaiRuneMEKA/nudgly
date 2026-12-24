@@ -52,7 +52,7 @@ export function WeekStrip({ date, today, dayCount, onSelect }: Props) {
 
   return (
     <div>
-      <ul aria-hidden className="grid h-[17px] grid-cols-7 text-center">
+      <ul aria-hidden data-part="weekdays" className="grid h-[17px] grid-cols-7 text-center">
         {WEEKDAYS.map((day) => (
           <li
             key={day.name}
@@ -73,6 +73,7 @@ export function WeekStrip({ date, today, dayCount, onSelect }: Props) {
             <div
               key={week}
               inert={week !== index}
+              data-part={week === index ? 'strip' : undefined}
               className="absolute inset-y-0 grid snap-start snap-always grid-cols-7"
               style={{ left: (week - weeks.first) * width, width }}
             >
@@ -94,7 +95,7 @@ export function WeekStrip({ date, today, dayCount, onSelect }: Props) {
                     onClick={() => {
                       onSelect(day)
                     }}
-                    className="relative flex h-11 justify-center pt-1"
+                    className="press relative flex h-11 justify-center pt-1"
                   >
                     {dayCount > 1 && isOpen && (
                       <span
@@ -103,6 +104,7 @@ export function WeekStrip({ date, today, dayCount, onSelect }: Props) {
                       />
                     )}
                     <span
+                      data-part="number"
                       className={`relative flex size-[35px] items-center justify-center rounded-full text-[18px] ${isSelected ? 'font-semibold' : ''} ${color}`}
                     >
                       {getDayNumber(day)}

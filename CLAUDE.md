@@ -93,6 +93,17 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - Pure logic goes in `shared/`, with unit tests. `npm test` repeats them in three timezones. Pass the
   current time and the timezone as arguments.
 - The week starts on Sunday, also for series that repeat every 2 weeks.
+- Motion is decoration on top of the final state: change the state first, then play a scene
+  (`src/lib/motion.ts`). Old content moves as inert `data-ghost` copies that a timer removes. Never wait for
+  an animation event, and never block input. E2E selectors must skip `[data-ghost]`.
+- Animate transform and opacity only. The one exception is `Reveal`, which unfolds rows by their height.
+  The spring is in `shared/motionCurves.ts` and in `index.css`, and both must agree. With reduced motion
+  there are only short fades.
+- New pages and sheets get their motion from `LayerStack`. For the rest there are `Reveal`, `useExitMotion`,
+  `useRowMotion` and the classes `press`, `press-row` and `press-item`. `calendarMotion.ts` finds its parts by
+  `data-part`, `data-row`, `data-month` and `data-small-month`.
+- Call `announceTraversal()` before code goes back in the history, or it counts as an iOS edge swipe.
+- Times are entered with `TimeWheel`, never with a native time field.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
   tap handler, with nothing awaited before it.

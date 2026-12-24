@@ -24,10 +24,17 @@ export function MonthHeader({ index, menu, selected }: Props) {
         menu={menu}
         date={selected}
       />
-      <h1 className="px-5 pt-[9px] text-[34px] leading-[41px] font-bold tracking-[-0.4px]">
+      <h1
+        data-part="title"
+        className="px-5 pt-[9px] text-[34px] leading-[41px] font-bold tracking-[-0.4px]"
+      >
         {formatMonth(date)}
       </h1>
-      <ul aria-label="Days of the week" className="grid h-7 grid-cols-7 pt-[11px] text-center">
+      <ul
+        aria-label="Days of the week"
+        data-part="weekdays"
+        className="grid h-7 grid-cols-7 pt-[11px] text-center"
+      >
         {WEEKDAYS.map((day) => (
           <li
             key={day.name}

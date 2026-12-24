@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { convertAlerts, getDefaultAlerts, getFittingAlerts } from '../../../shared/alertChoices'
 import type { Reminder } from '../../../shared/alerts'
@@ -20,8 +21,8 @@ import {
   Switch,
   TextArea,
   TextField,
-  TimePill,
 } from '../../components/FormRows'
+import { PickerGroup } from '../../components/PickerGroup'
 import { SheetButton, SheetPage } from '../../components/SheetPage'
 import { queryKeys } from '../../data/keys'
 import type { Category } from '../../data/categories'
@@ -122,11 +123,19 @@ export function ItemForm(props: Props) {
   const category = categories.find(({ id }) => id === categoryId)
   const alerts = getFittingAlerts(storedAlerts, schedule)
 
+  const titleField = register('title')
+  const titleInput = useRef<HTMLInputElement | null>(null)
+  // The keyboard comes up together with the sheet, see openKeyboard.
+  useEffect(() => {
+    if (!item) titleInput.current?.focus({ preventScroll: true })
+  }, [item])
+
   const guard = useDiscardGuard(isDirty, close)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [hasLoadFailed, setHasLoadFailed] = useState(false)
   const isSaving = useRef(false)
+  const [isLocked, setIsLocked] = useState(false)
 
   const [hasOwnAlerts, setHasOwnAlerts] = useState(item !== null)
   /** From before the last change between all-day and a time, until the user chooses alerts */
@@ -195,6 +204,7 @@ export function ItemForm(props: Props) {
       tried.current.push(fields)
       setFailure(await getFailure(error))
       isSaving.current = false
+      setIsLocked(false)
       return
     }
     // Nothing on the screen would show that these were added.
@@ -240,7 +250,13 @@ export function ItemForm(props: Props) {
       id={formId}
       noValidate
       onSubmit={(event) => {
-        void handleSubmit(save)(event)
+        // A wheel that still turns stops now, before the values are read.
+        flushSync(() => {
+          setIsLocked(true)
+        })
+        void handleSubmit(save, () => {
+          setIsLocked(false)
+        })(event)
       }}
       onKeyDown={(event) => {
         // Return closes the keyboard. It must not save an item that is not finished.
@@ -291,166 +307,177 @@ export function ItemForm(props: Props) {
           </div>
         }
       >
-        <FormGroup
-          footer={
-            (errors.title?.message ?? errors.location?.message) && (
-              <ErrorText>{errors.title?.message ?? errors.location?.message}</ErrorText>
-            )
-          }
-        >
-          <TextField label="Title" {...register('title')} />
-          <TextField label="Location" {...register('location')} />
-        </FormGroup>
-
-        <FormGroup>
-          <SelectRow
-            label="Calendar"
-            value={categoryId}
-            mark={category && <CalendarDot color={category.color} />}
-            text={category?.name}
-            options={[
-              // Shown when the calendar is gone.
-              ...(category ? [] : [{ value: categoryId, label: 'None' }]),
-              {
-                group: 'Events',
-                options: choices.filter(({ kind }) => kind === 'event').map(toOption),
-              },
-              {
-                group: 'Tasks',
-                options: choices.filter(({ kind }) => kind === 'task').map(toOption),
-              },
-            ]}
-            onChange={changeCategory}
-          />
-        </FormGroup>
-
-        {isTask ? (
-          <FormGroup>
-            <DateRow
-              label="Date"
-              date={schedule.startDate}
-              onDateChange={(startDate) => {
-                changeSchedule(moveStart(schedule, { startDate }))
+        <PickerGroup isLocked={isLocked}>
+          <FormGroup
+            footer={
+              (errors.title?.message ?? errors.location?.message) && (
+                <ErrorText>{errors.title?.message ?? errors.location?.message}</ErrorText>
+              )
+            }
+          >
+            <TextField
+              label="Title"
+              {...titleField}
+              ref={(element) => {
+                titleField.ref(element)
+                titleInput.current = element
               }}
-              time={null}
-              hasDate={schedule.hasDate}
-            >
-              <Switch
+            />
+            <TextField label="Location" {...register('location')} />
+          </FormGroup>
+
+          <FormGroup>
+            <SelectRow
+              label="Calendar"
+              value={categoryId}
+              mark={category && <CalendarDot color={category.color} />}
+              text={category?.name}
+              options={[
+                // Shown when the calendar is gone.
+                ...(category ? [] : [{ value: categoryId, label: 'None' }]),
+                {
+                  group: 'Events',
+                  options: choices.filter(({ kind }) => kind === 'event').map(toOption),
+                },
+                {
+                  group: 'Tasks',
+                  options: choices.filter(({ kind }) => kind === 'task').map(toOption),
+                },
+              ]}
+              onChange={changeCategory}
+            />
+          </FormGroup>
+
+          {isTask ? (
+            <FormGroup>
+              <DateRow
                 label="Date"
-                isOn={schedule.hasDate}
-                onChange={(hasDate) => {
-                  changeSchedule({ ...schedule, hasDate })
+                date={schedule.hasDate ? schedule.startDate : null}
+                onDateChange={(startDate) => {
+                  changeSchedule(moveStart(schedule, { startDate }))
                 }}
-              />
-            </DateRow>
-            <div className="flex min-h-11 items-center gap-1 px-4">
-              <span className="mr-auto">Time</span>
-              {type === 'timed' && (
-                <TimePill
-                  label="Time"
-                  value={schedule.startTime}
-                  onChange={(startTime) => {
-                    changeSchedule(moveStart(schedule, { startTime }))
+                time={null}
+              >
+                <Switch
+                  label="Date"
+                  isOn={schedule.hasDate}
+                  onChange={(hasDate) => {
+                    changeSchedule({ ...schedule, hasDate })
                   }}
                 />
-              )}
-              <Switch
+              </DateRow>
+              <DateRow
                 label="Time"
-                isOn={type === 'timed'}
-                onChange={(hasTime) => {
-                  changeSchedule(
-                    setAllDay({ ...schedule, hasDate: true }, !hasTime, original?.schedule),
-                  )
+                date={null}
+                time={type === 'timed' ? schedule.startTime : null}
+                timeLabel="Time"
+                // Such as 23:59
+                step={1}
+                onTimeChange={(startTime) => {
+                  changeSchedule(moveStart(schedule, { startTime }))
+                  return startTime
+                }}
+              >
+                <Switch
+                  label="Time"
+                  isOn={type === 'timed'}
+                  onChange={(hasTime) => {
+                    changeSchedule(
+                      setAllDay({ ...schedule, hasDate: true }, !hasTime, original?.schedule),
+                    )
+                  }}
+                />
+              </DateRow>
+            </FormGroup>
+          ) : (
+            <FormGroup
+              footer={errors.schedule?.message && <ErrorText>{errors.schedule.message}</ErrorText>}
+            >
+              <div className="flex h-[52px] items-center justify-between px-4">
+                <span aria-hidden>All-day</span>
+                <Switch
+                  label="All-day"
+                  isOn={schedule.allDay}
+                  onChange={(allDay) => {
+                    changeSchedule(setAllDay(schedule, allDay, original?.schedule))
+                  }}
+                />
+              </div>
+              <DateRow
+                label="Starts"
+                date={schedule.startDate}
+                onDateChange={(startDate) => {
+                  changeSchedule(moveStart(schedule, { startDate }))
+                }}
+                time={schedule.allDay ? null : schedule.startTime}
+                onTimeChange={(startTime) => {
+                  changeSchedule(moveStart(schedule, { startTime }))
+                  return startTime
                 }}
               />
-            </div>
-          </FormGroup>
-        ) : (
-          <FormGroup
-            footer={errors.schedule?.message && <ErrorText>{errors.schedule.message}</ErrorText>}
-          >
-            <div className="flex h-[52px] items-center justify-between px-4">
-              <span aria-hidden>All-day</span>
-              <Switch
-                label="All-day"
-                isOn={schedule.allDay}
-                onChange={(allDay) => {
-                  changeSchedule(setAllDay(schedule, allDay, original?.schedule))
+              <DateRow
+                label="Ends"
+                date={schedule.endDate}
+                onDateChange={(endDate) => {
+                  changeSchedule({ ...schedule, endDate })
                 }}
+                time={schedule.allDay ? null : schedule.endTime}
+                onTimeChange={(endTime) => {
+                  changeSchedule({ ...schedule, endTime })
+                  return endTime
+                }}
+                isWrong={isWrongEnd}
               />
-            </div>
-            <DateRow
-              label="Starts"
-              date={schedule.startDate}
-              onDateChange={(startDate) => {
-                changeSchedule(moveStart(schedule, { startDate }))
-              }}
-              time={schedule.allDay ? null : schedule.startTime}
-              onTimeChange={(startTime) => {
-                changeSchedule(moveStart(schedule, { startTime }))
-              }}
-            />
-            <DateRow
-              label="Ends"
-              date={schedule.endDate}
-              onDateChange={(endDate) => {
-                changeSchedule({ ...schedule, endDate })
-              }}
-              time={schedule.allDay ? null : schedule.endTime}
-              onTimeChange={(endTime) => {
-                changeSchedule({ ...schedule, endTime })
-              }}
-              isWrong={isWrongEnd}
-            />
-          </FormGroup>
-        )}
+            </FormGroup>
+          )}
 
-        <AlertRows
-          key={type}
-          alerts={alerts}
-          schedule={schedule}
-          timezone={timezone}
-          allDayTime={allDayAlertTime}
-          now={now}
-          onChange={(next) => {
-            setHasOwnAlerts(true)
-            converted.current = null
-            set('alerts', next)
-          }}
-        />
-
-        <FormGroup
-          footer={errors.course?.message && <ErrorText>{errors.course.message}</ErrorText>}
-        >
-          <TextField label="Course" isHigh {...register('course')} />
-          <SelectRow
-            label="Priority"
-            value={String(priority)}
-            options={PRIORITIES.map((label, value) => ({ value: String(value), label }))}
-            onChange={(value) => {
-              set('priority', Number(value))
+          <AlertRows
+            key={type}
+            alerts={alerts}
+            schedule={schedule}
+            timezone={timezone}
+            allDayTime={allDayAlertTime}
+            now={now}
+            onChange={(next) => {
+              setHasOwnAlerts(true)
+              converted.current = null
+              set('alerts', next)
             }}
           />
-        </FormGroup>
 
-        <FormGroup
-          footer={
-            (urlError ?? errors.notes?.message) && (
-              <ErrorText>{urlError ?? errors.notes?.message}</ErrorText>
-            )
-          }
-        >
-          <TextField
-            label="URL"
-            isHigh
-            type="url"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            {...register('url')}
-          />
-          <TextArea label="Notes" {...register('notes')} />
-        </FormGroup>
+          <FormGroup
+            footer={errors.course?.message && <ErrorText>{errors.course.message}</ErrorText>}
+          >
+            <TextField label="Course" isHigh {...register('course')} />
+            <SelectRow
+              label="Priority"
+              value={String(priority)}
+              options={PRIORITIES.map((label, value) => ({ value: String(value), label }))}
+              onChange={(value) => {
+                set('priority', Number(value))
+              }}
+            />
+          </FormGroup>
+
+          <FormGroup
+            footer={
+              (urlError ?? errors.notes?.message) && (
+                <ErrorText>{urlError ?? errors.notes?.message}</ErrorText>
+              )
+            }
+          >
+            <TextField
+              label="URL"
+              isHigh
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              {...register('url')}
+            />
+            <TextArea label="Notes" {...register('notes')} />
+          </FormGroup>
+        </PickerGroup>
       </SheetPage>
 
       {guard.isAsking && (

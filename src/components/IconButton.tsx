@@ -12,7 +12,7 @@ interface Props {
 
 /** Icon button of the iPhone top bar. */
 export function IconButton({ icon: Icon, label, size = 25, to, onClick }: Props) {
-  const className = 'flex size-11 items-center justify-center text-accent'
+  const className = 'press flex size-11 items-center justify-center text-accent'
   const icon = <Icon aria-hidden size={size} strokeWidth={1.5} />
   return to === undefined ? (
     <button type="button" disabled aria-label={label} className={className}>

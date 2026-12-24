@@ -43,7 +43,8 @@ export const formatShortDate = createFormat({
 
 const formatWeekday = createFormat({ weekday: 'long' })
 const formatShortWeekday = createFormat({ weekday: 'short' })
-const formatDay = createFormat({ month: 'short', day: 'numeric' })
+/** "Dec 24" */
+export const formatDay = createFormat({ month: 'short', day: 'numeric' })
 
 export function getYear(date: LocalDate): string {
   return date.slice(0, 4)
@@ -83,6 +84,11 @@ export function getMonthLabel(date: LocalDate, today: LocalDate): string {
   return getYear(date) === getYear(today)
     ? formatMonth(date)
     : `${formatShortMonth(date)} ${getYear(date)}`
+}
+
+/** The day as a way back: "Dec 24", with the year when it is another one. */
+export function getDayLabel(date: LocalDate, today: LocalDate): string {
+  return getYear(date) === getYear(today) ? formatDay(date) : formatMediumDate(date)
 }
 
 /** "9:05" or "20:00". The end of the day is "0:00". */

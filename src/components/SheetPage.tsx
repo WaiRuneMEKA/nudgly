@@ -16,7 +16,7 @@ export function SheetButton({ children, onClick, type = 'button', isMain, disabl
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-11 min-w-11 items-center px-4 text-accent disabled:text-label-3 ${isMain ? 'font-semibold' : ''}`}
+      className={`press flex h-11 min-w-11 items-center px-4 text-accent disabled:text-label-3 ${isMain ? 'font-semibold' : ''}`}
     >
       {children}
     </button>
@@ -25,7 +25,7 @@ export function SheetButton({ children, onClick, type = 'button', isMain, disabl
 
 export function SheetBackButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex h-11 items-center pr-3 pl-1 text-accent">
+    <button type="button" onClick={onClick} className="press flex h-11 items-center pr-3 pl-1 text-accent">
       <ChevronLeft aria-hidden size={28} strokeWidth={2} />
       {label}
     </button>

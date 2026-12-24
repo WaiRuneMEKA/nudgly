@@ -18,7 +18,7 @@ interface Guard {
  * button, a swipe back or a tapped notification.
  */
 export function useDiscardGuard(isDirty: boolean, onLeave: () => void): Guard {
-  const { isTop } = useLayer()
+  const { isTop, pullDownRef } = useLayer()
   const [isAsking, setIsAsking] = useState(false)
   const [isLeaving, setIsLeaving] = useState(false)
   const blocker = useBlocker(isDirty && isTop && !isLeaving)
@@ -43,6 +43,18 @@ export function useDiscardGuard(isDirty: boolean, onLeave: () => void): Guard {
       window.removeEventListener('beforeunload', handleUnload)
     }
   }, [isDirty, isLeaving])
+
+  useEffect(() => {
+    pullDownRef.current = {
+      isBlocked: isDirty && !isLeaving,
+      ask() {
+        setIsAsking(true)
+      },
+    }
+    return () => {
+      pullDownRef.current = null
+    }
+  }, [pullDownRef, isDirty, isLeaving])
 
   const leave = () => {
     setIsLeaving(true)

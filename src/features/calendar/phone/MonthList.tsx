@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { getDayEntries } from '../../../../shared/calendarDays'
 import { formatFullDate } from '../../../../shared/dateNames'
@@ -10,6 +10,8 @@ import {
   MONTH_COUNT,
 } from '../../../../shared/monthGrid'
 import { useCalendarData } from '../../../data/calendarData'
+import { prefersReducedMotion, startScene } from '../../../lib/motion'
+import { useRowMotion } from '../../../lib/useRowMotion'
 import { useScrollIndex } from '../../../lib/useScrollIndex'
 import { useWindowWidth } from '../../../lib/useWindowSize'
 import { getMonthPath } from '../paths'
@@ -60,8 +62,24 @@ export function MonthList({ date, today, timezone, menu }: PhoneViewProps & With
     (month) => month >= 0 && month < MONTH_COUNT,
   )
 
+  const list = useRef<HTMLDivElement>(null)
+  useRowMotion(list, date, entries)
+  const height = countMonthWeeks(index) * WEEK_HEIGHTS.list
+  const lastHeight = useRef(height)
+  // Only the list moves. Changing the height of the month in steps would lay out the page each time.
+  useLayoutEffect(() => {
+    const move = lastHeight.current - height
+    lastHeight.current = height
+    if (move === 0 || !list.current || prefersReducedMotion()) return
+    startScene('list').animate(list.current, [
+      { transform: `translateY(${move}px)` },
+      { transform: 'translateY(0)' },
+    ])
+  }, [height])
+
   return (
     <PhoneShell
+      place={{ view: 'month', style: 'list', date }}
       onToday={() => {
         void navigate('/', { replace: true })
       }}
@@ -69,8 +87,9 @@ export function MonthList({ date, today, timezone, menu }: PhoneViewProps & With
       <MonthHeader index={index} menu={menu} selected={date} />
       <div
         ref={scroller}
-        className="hairline-b no-scrollbar relative shrink-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-250"
-        style={{ height: countMonthWeeks(index) * WEEK_HEIGHTS.list }}
+        data-scroller
+        className="no-scrollbar relative shrink-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
+        style={{ height: height }}
       >
         <div className="relative h-full" style={{ width: MONTH_COUNT * width }}>
           {months.map((month) => (
@@ -92,23 +111,26 @@ export function MonthList({ date, today, timezone, menu }: PhoneViewProps & With
           ))}
         </div>
       </div>
-      <main
-        // Another day starts at the top.
-        key={date}
-        aria-label={formatFullDate(date)}
-        className="min-h-0 flex-1 overflow-y-auto pb-bottom-bar"
-      >
-        {entries.length > 0 && (
-          <ul>
-            {entries.map((entry) => (
-              <ItemRow key={entry.id} entry={entry} />
-            ))}
-          </ul>
-        )}
-        {isReady && entries.length === 0 && (
-          <p className="pt-16 text-center text-[20px] text-label-2">No Events</p>
-        )}
-      </main>
+      <div ref={list} className="hairline-t relative z-[1] flex min-h-0 flex-1 flex-col bg-bg">
+        <main
+          // Another day starts at the top.
+          key={date}
+          data-part="list"
+          aria-label={formatFullDate(date)}
+          className="relative min-h-0 flex-1 animate-appear overflow-y-auto bg-bg pb-bottom-bar"
+        >
+          {entries.length > 0 && (
+            <ul>
+              {entries.map((entry) => (
+                <ItemRow key={entry.id} entry={entry} />
+              ))}
+            </ul>
+          )}
+          {isReady && entries.length === 0 && (
+            <p className="pt-16 text-center text-[20px] text-label-2">No Events</p>
+          )}
+        </main>
+      </div>
     </PhoneShell>
   )
 }

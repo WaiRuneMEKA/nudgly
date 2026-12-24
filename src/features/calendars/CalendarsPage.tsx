@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { getContrast } from '../../../shared/itemColors'
 import { useLayer, useSheetPages } from '../../app/layers'
 import { Group, LinkRow } from '../../components/GroupedList'
+import { Reveal } from '../../components/Reveal'
 import { LoadingText } from '../../components/LoadingText'
 import { NoticeBar } from '../../components/NoticeBar'
 import { SheetButton, SheetPage } from '../../components/SheetPage'
@@ -39,11 +40,11 @@ function CalendarList({ title, categories, onChange }: ListProps) {
             aria-hidden
             size={22}
             strokeWidth={2.5}
-            className={`text-accent transition-transform ${isOpen ? '' : '-rotate-90'}`}
+            className={`text-accent transition-transform duration-300 ${isOpen ? '' : '-rotate-90'}`}
           />
         </button>
       </h2>
-      {isOpen && (
+      <Reveal isOpen={isOpen}>
         <ul className="row-lines overflow-hidden rounded-[10px] bg-bg-row [--row-inset:56px]">
           {categories.map((category) => {
             const { id, name, color, is_visible } = category
@@ -56,11 +57,11 @@ function CalendarList({ title, categories, onChange }: ListProps) {
                   onClick={() => {
                     onChange([category], !is_visible)
                   }}
-                  className="flex h-full min-w-0 flex-1 items-center gap-[17px] pl-[17px] text-left"
+                  className="press-row flex h-full min-w-0 flex-1 items-center gap-[17px] pl-[17px] text-left"
                 >
                   <span
                     aria-hidden
-                    className={`flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] ${getContrast(color, '#FFFFFF') < 3 ? 'text-check-dark' : 'text-check-light'}`}
+                    className={`flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-200 ${getContrast(color, '#FFFFFF') < 3 ? 'text-check-dark' : 'text-check-light'}`}
                     style={{
                       // A white calendar has an edge on a white row.
                       borderColor: `color-mix(in srgb, ${color}, var(--label) 12%)`,
@@ -75,7 +76,7 @@ function CalendarList({ title, categories, onChange }: ListProps) {
                   to={`/calendars/${id}`}
                   state={state}
                   aria-label={`Edit ${name}`}
-                  className="flex h-full w-[56px] shrink-0 items-center justify-center text-accent"
+                  className="press flex h-full w-[56px] shrink-0 items-center justify-center text-accent"
                 >
                   <Info aria-hidden size={24} strokeWidth={1.6} />
                 </Link>
@@ -83,7 +84,7 @@ function CalendarList({ title, categories, onChange }: ListProps) {
             )
           })}
         </ul>
-      )}
+      </Reveal>
     </section>
   )
 }

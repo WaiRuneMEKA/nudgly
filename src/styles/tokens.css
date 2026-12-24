@@ -23,6 +23,10 @@
   --menu: rgb(249 249 249 / 0.97);
   /* Date and time pills in forms, and the numbers in them that are not chosen */
   --pill: rgb(118 118 128 / 0.12);
+  /* Behind the chosen numbers of the time wheel */
+  --wheel-band: rgb(116 116 128 / 0.08);
+  /* Over a row or a button while a finger is on it */
+  --pressed: rgb(60 60 67 / 0.13);
   --label-3: rgb(60 60 67 / 0.3);
   --switch-on: #34c759;
 
@@ -77,11 +81,13 @@
 
     --menu: rgb(37 37 37 / 0.97);
     --pill: #3f3f42;
+    --wheel-band: rgb(118 118 128 / 0.18);
+    --pressed: rgb(235 235 245 / 0.12);
     --label-3: rgb(235 235 245 / 0.3);
     --switch-on: #30d158;
 
     --sheet-backdrop: #000000;
-    --sheet-behind: rgb(120 120 128 / 0.12);
+    --sheet-behind: rgb(50 50 54 / 0.3);
     --sheet-dim: rgb(0 0 0 / 0.5);
     --sheet-bar: #363638;
 

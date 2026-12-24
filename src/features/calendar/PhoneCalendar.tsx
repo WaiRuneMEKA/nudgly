@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type { LocalDate } from '../../../shared/localTime'
 import { useIsLandscape } from '../../app/useLayout'
@@ -17,7 +17,7 @@ import { getDayPath, getMonthPath } from './paths'
 import { AgendaView } from './phone/AgendaView'
 import { DayView } from './phone/DayView'
 import { MonthList } from './phone/MonthList'
-import { MonthScroll } from './phone/MonthScroll'
+import { MonthScroll, type MonthAnchor } from './phone/MonthScroll'
 import type { MonthStyle } from './phone/sizes'
 import type { PhoneViewProps } from './phone/types'
 import { WeekView } from './phone/WeekView'
@@ -29,7 +29,7 @@ const MONTH_VIEWS: readonly ViewOption<MonthStyle>[] = [
   { view: 'compact', label: 'Compact', icon: CompactIcon },
   { view: 'stacked', label: 'Stacked', icon: StackedIcon },
   { view: 'details', label: 'Details', icon: DetailsIcon },
-  { view: 'list', label: 'List', icon: MonthListIcon },
+  { view: 'list', label: 'List', icon: MonthListIcon, isApart: true },
 ]
 
 type DayStyle = 'single' | 'multi' | 'list'
@@ -37,7 +37,7 @@ type DayStyle = 'single' | 'multi' | 'list'
 const DAY_VIEWS: readonly ViewOption<DayStyle>[] = [
   { view: 'single', label: 'Single Day', icon: SingleDayIcon },
   { view: 'multi', label: 'Multi Day', icon: MultiDayIcon },
-  { view: 'list', label: 'List', icon: AgendaIcon },
+  { view: 'list', label: 'List', icon: AgendaIcon, isApart: true },
 ]
 
 const getViews = <View extends string>(options: readonly ViewOption<View>[]) =>
@@ -55,6 +55,7 @@ export function PhoneCalendar({ view, ...props }: PhoneViewProps & { view: Calen
 
   const { key } = useLocation()
   const [chosenAt, setChosenAt] = useState<string>()
+  const monthAnchor = useRef<MonthAnchor | null>(null)
   const startsFocused = chosenAt === key
 
   if (isLandscape) {
@@ -104,6 +105,12 @@ export function PhoneCalendar({ view, ...props }: PhoneViewProps & { view: Calen
   return monthStyle === 'list' ? (
     <MonthList {...props} menu={menu} />
   ) : (
-    <MonthScroll key={monthStyle} {...props} menu={menu} style={monthStyle} />
+    <MonthScroll
+      key={monthStyle}
+      {...props}
+      menu={menu}
+      style={monthStyle}
+      anchorRef={monthAnchor}
+    />
   )
 }

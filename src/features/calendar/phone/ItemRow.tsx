@@ -49,11 +49,11 @@ function Row({ item, occurrence, height, mark, isHigh, time }: RowProps) {
       {isTask && <CompletionButton item={item} occurrence={occurrence} />}
       <LayerLink
         to={getItemPath(item.id, occurrence.key)}
-        className={`flex h-full min-w-0 flex-1 pr-5 ${isHigh ? 'items-start pt-3' : 'items-center'}`}
+        className={`press-row flex h-full min-w-0 flex-1 pr-5 ${isHigh ? 'items-start pt-3' : 'items-center'}`}
       >
         {mark}
         <span
-          className={`min-w-0 flex-1 truncate leading-[26px] font-semibold ${isTask ? '-ml-[5px]' : 'pl-[7px]'} ${isCompleted ? 'text-label-2 line-through' : ''}`}
+          className={`min-w-0 flex-1 truncate leading-[26px] font-semibold transition-colors duration-200 ${isTask ? '-ml-[5px]' : 'pl-[7px]'} ${isCompleted ? 'text-label-2 line-through' : ''}`}
         >
           {item.title}
         </span>

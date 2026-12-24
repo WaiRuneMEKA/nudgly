@@ -1,12 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { TimePill } from '../../components/FormRows'
-import { Group, TextRow } from '../../components/GroupedList'
+import { DateRow } from '../../components/FormRows'
+import { Group } from '../../components/GroupedList'
 import { useAppClient } from '../../data/client'
 import { updateSettingsMutation } from '../../data/settings'
 import { useCalendarSource } from '../../data/useCalendarSource'
 
-/** The wheel of iOS reports every time that it passes. */
+/** The wheel reports every time that it passes. */
 const SAVE_DELAY_MS = 800
 
 /** When alerts of all-day items arrive. */
@@ -25,7 +25,8 @@ export function AlertTimeSection() {
     waiting.current = null
     mutateAsync({ all_day_alert_time: time })
       .catch(() => {
-        setFailed(true)
+        // Another choice can be on its way.
+        setFailed(waiting.current === null)
       })
       .finally(() => {
         // Another choice can have come meanwhile.
@@ -50,24 +51,24 @@ export function AlertTimeSection() {
         </>
       }
     >
-      <TextRow>
-        All-Day Alert Time
-        <TimePill
-          label="All-Day Alert Time"
-          value={choice ?? allDayAlertTime}
-          onChange={(time) => {
-            setFailed(false)
-            setChoice(time)
-            window.clearTimeout(waiting.current?.timer)
-            waiting.current = {
-              time,
-              timer: window.setTimeout(() => {
-                save.current()
-              }, SAVE_DELAY_MS),
-            }
-          }}
-        />
-      </TextRow>
+      <DateRow
+        label="All-Day Alert Time"
+        timeLabel="All-Day Alert Time"
+        date={null}
+        time={choice ?? allDayAlertTime}
+        onTimeChange={(time) => {
+          setFailed(false)
+          setChoice(time)
+          window.clearTimeout(waiting.current?.timer)
+          waiting.current = {
+            time,
+            timer: window.setTimeout(() => {
+              save.current()
+            }, SAVE_DELAY_MS),
+          }
+          return time
+        }}
+      />
     </Group>
   )
 }

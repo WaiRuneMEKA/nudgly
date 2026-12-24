@@ -1,11 +1,25 @@
 import { Check } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
+import { prefersReducedMotion, startScene } from '../lib/motion'
+import { useExitMotion } from '../lib/useExitMotion'
 import type { ViewIconProps } from './viewIcons'
 
 export interface ViewOption<View extends string> {
   view: View
   label: string
   icon: ComponentType<ViewIconProps>
+  /** A thicker line before it, for a view of another kind */
+  isApart?: boolean
 }
 
 interface Props<View extends string> {
@@ -14,6 +28,30 @@ interface Props<View extends string> {
   onSelect: (view: View) => void
   /** For a page that replaces everything after a choice, so that the focus is not lost. */
   startsFocused?: boolean
+}
+
+const SMALL = { transform: 'scale(0.2)', opacity: 0 }
+const FULL = { transform: 'scale(1)', opacity: 1 }
+const EXIT = { keyframes: [FULL, SMALL], options: { duration: 250 } }
+
+/** Grows out of its button, and goes back into it. */
+function MenuPanel(props: ComponentProps<'ul'> & { ref: RefObject<HTMLUListElement | null> }) {
+  const { ref } = props
+  useExitMotion(ref, EXIT)
+  useLayoutEffect(() => {
+    if (!ref.current || prefersReducedMotion()) return
+    const scene = startScene()
+    scene.animate(ref.current, [SMALL, FULL], { duration: 350 })
+    return scene.finish
+  }, [ref])
+  return (
+    <ul
+      {...props}
+      role="menu"
+      aria-label="View"
+      className="absolute top-11 -right-[11px] z-40 w-[min(250px,calc(100vw-125px))] origin-[calc(100%-33px)_-22px] animate-appear overflow-hidden rounded-[13px] bg-menu shadow-menu backdrop-blur-xl [&>*+*]:hairline-t"
+    />
+  )
 }
 
 /** The button that shows the current view, and its menu, as in the iOS calendar. */
@@ -88,19 +126,20 @@ export function ViewMenu<View extends string>({
         }}
         className="flex size-11 items-center justify-center text-accent"
       >
-        {current && <current.icon className="h-6 w-7" />}
+        {current && (
+          <current.icon
+            className={`h-6 w-7 transition-opacity duration-200 ${isOpen ? 'opacity-30' : ''}`}
+          />
+        )}
       </button>
       {isOpen && (
-        <ul
-          ref={menu}
-          id={id}
-          role="menu"
-          aria-label="View"
-          onKeyDown={handleKey}
-          className="absolute top-11 -right-24 z-40 w-56 overflow-hidden rounded-[13px] bg-menu shadow-menu backdrop-blur-xl [&>*+*]:hairline-t"
-        >
-          {options.map(({ view, label, icon: Icon }) => (
-            <li key={view} role="none">
+        <MenuPanel ref={menu} id={id} onKeyDown={handleKey}>
+          {options.map(({ view, label, icon: Icon, isApart }) => (
+            <li
+              key={view}
+              role="none"
+              className={isApart ? 'before:block before:h-2 before:bg-pressed' : ''}
+            >
               <button
                 type="button"
                 role="menuitemradio"
@@ -110,7 +149,7 @@ export function ViewMenu<View extends string>({
                   onSelect(view)
                   close()
                 }}
-                className="flex h-11 w-full items-center gap-1.5 pr-4 pl-2 text-left"
+                className="press-row flex h-11 w-full items-center gap-1.5 pr-4 pl-2 text-left"
               >
                 <Check
                   aria-hidden
@@ -123,7 +162,7 @@ export function ViewMenu<View extends string>({
               </button>
             </li>
           ))}
-        </ul>
+        </MenuPanel>
       )}
     </div>
   )

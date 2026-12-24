@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { useNotices } from '../lib/notices'
 import { LayerLink } from './LayerLink'
+import { Reveal } from './Reveal'
 
 interface LineProps {
   text: string
@@ -10,7 +11,7 @@ interface LineProps {
   to?: string | undefined
 }
 
-const ACTION = 'flex min-h-11 min-w-11 shrink-0 items-center px-2 font-semibold text-accent'
+const ACTION = 'press flex min-h-11 min-w-11 shrink-0 items-center px-2 font-semibold text-accent'
 
 export function NoticeLine({ text, action, onAction, to }: LineProps) {
   return (
@@ -37,17 +38,19 @@ export function NoticeBar() {
   return (
     // Always mounted, because screen readers only announce changes of known regions.
     <div role="status">
-      {notice && (
-        <NoticeLine
-          text={notice.text}
-          action={notice.action?.label}
-          to={notice.action?.to}
-          onAction={() => {
-            notices.dismiss()
-            notice.action?.onPress?.()
-          }}
-        />
-      )}
+      <Reveal isOpen={notice !== null}>
+        {notice && (
+          <NoticeLine
+            text={notice.text}
+            action={notice.action?.label}
+            to={notice.action?.to}
+            onAction={() => {
+              notices.dismiss()
+              notice.action?.onPress?.()
+            }}
+          />
+        )}
+      </Reveal>
     </div>
   )
 }

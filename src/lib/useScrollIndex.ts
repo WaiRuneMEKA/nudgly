@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useLocation } from 'react-router'
+import { getHistoryKey } from './browserTransition'
 import { prefersReducedMotion } from './motion'
 
 /** How long nothing may move before the scrolling counts as finished. iOS 18 has no scrollend event. */
@@ -27,31 +29,48 @@ interface Options {
 export function useScrollIndex(options: Options): number {
   const { scroller, axis, target, request, layout } = options
   const [index, setIndex] = useState(target)
+  const { key } = useLocation()
   const latest = useRef(options)
+  /** Of the address that is on the screen. The browser already has the next one before React shows it. */
+  const shownKey = useRef(key)
   const current = useRef(target)
   /** The position of the current part when it was last looked up */
   const currentPosition = useRef<number | undefined>(undefined)
   const hasStarted = useRef(false)
-  const isOwnNavigation = useRef(false)
+  /** Of the address that scrolling has led to, until it is on the screen */
+  const ownKey = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     latest.current = options
   })
 
   useLayoutEffect(() => {
-    if (isOwnNavigation.current) {
-      isOwnNavigation.current = false
-      return
+    if (key !== shownKey.current) {
+      const isOwn = key === ownKey.current
+      shownKey.current = key
+      ownKey.current = null
+      if (isOwn) return
     }
-    const isNear = Math.abs(target - current.current) <= 1
+    const element = scroller.current
+    const side = axis === 'x' ? 'left' : 'top'
+    const distance = target - current.current
+    const { getPosition } = latest.current
     current.current = target
-    currentPosition.current = latest.current.getPosition(target)
-    scroller.current?.scrollTo({
-      [axis === 'x' ? 'left' : 'top']: currentPosition.current,
-      behavior: hasStarted.current && isNear && !prefersReducedMotion() ? 'smooth' : 'instant',
-    })
+    currentPosition.current = getPosition(target)
+    const isSmooth = hasStarted.current && !prefersReducedMotion()
     hasStarted.current = true
-  }, [scroller, axis, target, request])
+    const position = (axis === 'x' ? element?.scrollLeft : element?.scrollTop) ?? 0
+    // Scrolling in the other direction would stop.
+    if (Math.abs(position - currentPosition.current) < 1) return
+    // From far away, only the end of the way shows.
+    if (isSmooth && Math.abs(distance) > 1) {
+      element?.scrollTo({ [side]: getPosition(target - Math.sign(distance)), behavior: 'instant' })
+    }
+    element?.scrollTo({
+      [side]: currentPosition.current,
+      behavior: isSmooth ? 'smooth' : 'instant',
+    })
+  }, [scroller, axis, target, request, key])
 
   useLayoutEffect(() => {
     const position = latest.current.getPosition(current.current)
@@ -73,13 +92,13 @@ export function useScrollIndex(options: Options): number {
     const settle = () => {
       timer = undefined
       if (isTouched) return
-      // Something opened on top meanwhile, and the address is about that. Tries again later.
-      if (element.closest('[inert]')) {
+      // The address is about something else meanwhile: what is open on top, or a page that React has
+      // not shown yet. Tries again later, in case this page stays.
+      if (element.closest('[inert]') || getHistoryKey() !== shownKey.current) {
         waitToSettle()
         return
       }
-      isOwnNavigation.current = true
-      isOwnNavigation.current = latest.current.onSettle(current.current)
+      if (latest.current.onSettle(current.current)) ownKey.current = getHistoryKey()
     }
     const waitToSettle = () => {
       window.clearTimeout(timer)

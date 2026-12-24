@@ -33,14 +33,16 @@ const SmallMonth = memo(function SmallMonth({ index, today }: { index: number; t
       to={getMonthPath(getDefaultDay(index, today))}
       aria-label={formatMonthAndYear(first)}
       aria-current={isCurrent ? 'date' : undefined}
-      className="block"
+      data-small-month={index}
+      className="press block"
     >
       <span
+        data-part="small-title"
         className={`block pl-[2.5px] text-[20px] leading-6 font-semibold ${isCurrent ? 'text-accent' : ''}`}
       >
         {formatShortMonth(first)}
       </span>
-      <span aria-hidden className="-mt-px block">
+      <span aria-hidden data-part="small-days" className="-mt-px block">
         {getMonthWeeks(index).map((week, number) => (
           <span key={number} className="grid h-[17.65px] grid-cols-7 items-center">
             {week.map((date, weekday) => (
@@ -89,11 +91,16 @@ export function YearView({ date, today }: { date: LocalDate; today: LocalDate })
 
   return (
     <PhoneShell
+      place={{ view: 'year', style: '', date }}
       onToday={() => {
         void navigate(getYearPath(today), { replace: true })
       }}
     >
-      <div ref={scroller} className="no-scrollbar h-full overflow-y-auto">
+      <div
+        ref={scroller}
+        className="no-scrollbar h-full overflow-x-hidden overflow-y-auto"
+        data-scroller
+      >
         <header className="sticky top-0 z-10 bg-bar pt-bar-top backdrop-blur-xl">
           <h1 className="sr-only">Year {FIRST_YEAR + index}</h1>
           <TopBar date={date} />
@@ -109,6 +116,7 @@ export function YearView({ date, today }: { date: LocalDate; today: LocalDate })
               return (
                 <section
                   key={year}
+                  data-part="year"
                   aria-label={String(FIRST_YEAR + year)}
                   className="absolute inset-x-0 px-[22.5px]"
                   style={{ top: year * YEAR_HEIGHT, height: YEAR_HEIGHT }}

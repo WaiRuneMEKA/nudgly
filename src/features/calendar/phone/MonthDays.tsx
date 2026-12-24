@@ -10,6 +10,7 @@ import { useCalendarData } from '../../../data/calendarData'
 import type { VisibleItem } from '../../../data/visibleItems'
 import { getItemStyle } from '../itemStyle'
 import { getDayPath, getItemPath } from '../paths'
+import { getRowName } from './calendarMotion'
 import { AllDayIcon, TaskCircle } from './ItemIcon'
 import { WEEK_HEIGHTS, type MonthStyle } from './sizes'
 
@@ -57,7 +58,7 @@ function Label({ entry }: { entry: Entry }) {
     <LayerLink
       to={getItemPath(item.id, occurrence.key)}
       style={getItemStyle(item.color)}
-      className={`relative flex h-4 items-center overflow-hidden ${isRound ? 'gap-1 rounded-full pl-[2px]' : 'rounded-[3px] pl-[2.5px]'} ${isTask(entry) ? 'bg-task-fill text-label' : 'bg-(--item-fill) text-(--item-text)'}`}
+      className={`relative flex h-4 items-center overflow-hidden ${isRound ? 'gap-1 rounded-full pl-[2px]' : 'rounded-[3px] pl-[2.5px]'} ${isTask(entry) ? 'press-row bg-task-fill text-label' : 'press-item bg-(--item-fill) text-(--item-text)'}`}
     >
       {isTask(entry) ? (
         <TaskCircle isCompleted={isCompleted} size={11} />
@@ -126,11 +127,15 @@ function Day({ date, isWeekend, isToday, style, entries, isSelected, onSelect }:
   const content = (
     <>
       <span
-        className={`flex items-center justify-center rounded-full text-[18px] ${isList ? 'mt-1 size-[30px]' : 'mt-2 size-10'} ${isWeekend && !hasCircle ? 'font-medium' : 'font-semibold'} ${color}`}
+        data-part="number"
+        className={`flex items-center justify-center rounded-full text-[18px] transition-colors duration-200 ${isList ? 'mt-1 size-[30px]' : 'mt-2 size-10'} ${isWeekend && !hasCircle ? 'font-medium' : 'font-semibold'} ${color}`}
       >
         {getDayNumber(date)}
       </span>
-      <span className={`flex w-full justify-center ${isList ? 'mt-1' : 'mt-[7px]'}`}>
+      <span
+        data-part="marks"
+        className={`flex w-full justify-center ${isList ? 'mt-1' : 'mt-[7px]'}`}
+      >
         {getMark(style, entries)}
       </span>
     </>
@@ -197,19 +202,21 @@ export const MonthDays = memo(function MonthDays({
     [items, index, timezone],
   )
   return (
-    <div role="group" aria-label={formatMonthAndYear(getMonthStart(index))}>
+    <div role="group" data-month={index} aria-label={formatMonthAndYear(getMonthStart(index))}>
       {getMonthWeeks(index).map((week, number) => {
         const first = week.findIndex((date) => date !== null)
         const last = week.findLastIndex((date) => date !== null)
         return (
           <div
             key={number}
+            data-row={getRowName(index, number)}
             className="relative grid grid-cols-7"
             style={{ height: WEEK_HEIGHTS[style] }}
           >
             {/* The line stops where the month does. */}
             <div
               aria-hidden
+              data-part="line"
               className="absolute top-0 h-px bg-grid-line"
               style={{
                 left: `${(first / 7) * 100}%`,

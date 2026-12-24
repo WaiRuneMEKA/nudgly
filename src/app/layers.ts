@@ -1,5 +1,6 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, type RefObject } from 'react'
 import { matchPath, useLocation, useNavigate, type Location } from 'react-router'
+import { announceTraversal } from '../lib/browserTransition'
 
 /**
  * Details, search and sheets open on top of the page that they come from, which stays as it is below
@@ -21,6 +22,9 @@ const SHEETS = ['/new', '/items/:id/edit', '/calendars/*', '/settings']
 
 const getKind = ({ pathname }: Location): Layer['kind'] =>
   SHEETS.some((path) => matchPath(path, pathname)) ? 'sheet' : 'page'
+
+/** The calendar stays visible until there is something to search for. */
+export const isSearch = ({ location }: Layer) => location.pathname === '/search'
 
 function getState({ state }: Location): LayerState | null {
   const value: unknown = state
@@ -51,6 +55,12 @@ export function getLayers(location: Location): Layer[] {
   return below ? [...getLayers(below), layer] : [layer]
 }
 
+/** What a page with unsaved changes does when its sheet is pulled down. */
+export interface PullDown {
+  isBlocked: boolean
+  ask: () => void
+}
+
 export interface LayerControl {
   isTop: boolean
   /**
@@ -58,9 +68,15 @@ export interface LayerControl {
    * for example after waiting for an answer.
    */
   close: () => boolean
+  /** Set by a page that can have unsaved changes */
+  pullDownRef: RefObject<PullDown | null>
 }
 
-export const LayerContext = createContext<LayerControl>({ isTop: true, close: () => false })
+export const LayerContext = createContext<LayerControl>({
+  isTop: true,
+  close: () => false,
+  pullDownRef: { current: null },
+})
 
 export const useLayer = () => useContext(LayerContext)
 
@@ -70,8 +86,12 @@ export function useLeave(): () => void {
   const location = useLocation()
   return () => {
     const state = getState(location)
-    if (state) void navigate(-state.steps)
-    else void navigate(getDefaultBelow(location) ?? '/', { replace: true, state: null })
+    if (state) {
+      announceTraversal()
+      void navigate(-state.steps)
+    } else {
+      void navigate(getDefaultBelow(location) ?? '/', { replace: true, state: null })
+    }
   }
 }
 
@@ -92,8 +112,12 @@ export function useSheetPages(): { state: LayerState | null; goBack: (parent: st
   return {
     state: current && { ...current, steps: current.steps + 1 },
     goBack(parent) {
-      if (current && current.steps > 1) void navigate(-1)
-      else void navigate(parent, { replace: true, state: current })
+      if (current && current.steps > 1) {
+        announceTraversal()
+        void navigate(-1)
+      } else {
+        void navigate(parent, { replace: true, state: current })
+      }
     },
   }
 }

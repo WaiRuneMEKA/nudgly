@@ -39,7 +39,7 @@ export function AllDayPill({
       <LayerLink
         to={getItemPath(item.id, occurrence.key)}
         style={{ ...getItemStyle(item.color), height, fontSize }}
-        className={`flex items-center gap-1.5 rounded-full pr-1.5 pl-1 ${isTask ? 'bg-task-fill' : 'bg-(--item-fill) text-(--item-text)'}`}
+        className={`flex items-center gap-1.5 rounded-full pr-1.5 pl-1 ${isTask ? 'press-row bg-task-fill' : 'press-item bg-(--item-fill) text-(--item-text)'}`}
       >
         {isTask ? (
           <TaskCircle isCompleted={occurrence.completedAt !== null} size={16} />
@@ -73,7 +73,7 @@ export function TimelineBlock({ entry, place, top, height, fontSize, look = 'lin
   if (isStrong) colors = 'bg-(--item-strong) text-(--item-onStrong)'
   else if (isTask) colors = 'bg-task-fill'
 
-  const className = `flex h-full overflow-hidden rounded-[4.5px] p-1 leading-[18px] ${colors} ${hasTwoLines ? '' : 'items-center py-0.5'}`
+  const className = `${isTask ? 'press-row' : 'press-item'} flex h-full overflow-hidden rounded-[4.5px] p-1 leading-[18px] ${colors} ${hasTwoLines ? '' : 'items-center py-0.5'}`
   const content = (
     <>
       {isTask && !isStrong && (

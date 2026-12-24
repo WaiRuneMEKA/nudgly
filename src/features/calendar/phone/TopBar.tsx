@@ -20,18 +20,25 @@ export function TopBar({ back, menu, date }: Props) {
     <div className="flex h-11 items-center pr-1.5">
       {back && (
         <Link
+          data-part="back"
           to={back.to}
           aria-label={back.name}
-          className="-ml-0.5 flex h-11 min-w-11 items-center pr-3 text-accent"
+          className="press -ml-0.5 flex h-11 min-w-11 items-center pr-3 text-accent"
         >
           <ChevronLeft aria-hidden size={33} strokeWidth={1.9} />
           {back.label}
         </Link>
       )}
       <div className="ml-auto flex gap-[11px]">
-        {menu}
+        <div data-part="menu">{menu}</div>
         <IconButton icon={Search} label="Search" to="/search" onClick={openKeyboard} />
-        <IconButton icon={Plus} label="Add" size={27} to={getNewItemPath(date)} />
+        <IconButton
+          icon={Plus}
+          label="Add"
+          size={27}
+          to={getNewItemPath(date)}
+          onClick={openKeyboard}
+        />
       </div>
     </div>
   )

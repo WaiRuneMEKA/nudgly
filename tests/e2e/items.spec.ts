@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Reminder } from '../../shared/alerts.ts'
 import { createSampleData } from './sampleData.ts'
 import { mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
+import { chooseTime, expectTime } from './timeWheel.ts'
 
 test.use({
   viewport: { width: 402, height: 874 },
@@ -44,17 +45,17 @@ test.describe('adding', () => {
     const add = form.getByRole('button', { name: 'Add' })
     await expect(add).toBeDisabled()
     await expect(form.getByRole('button', { name: 'Starts: Dec 10, 2026' })).toBeVisible()
-    await expect(form.getByLabel('Starts, time')).toHaveValue('13:00')
-    await expect(form.getByLabel('Ends, time')).toHaveValue('14:00')
+    await expectTime(form, 'Starts, time', '13:00')
+    await expectTime(form, 'Ends, time', '14:00')
 
     await form.getByLabel('Title').fill('  ')
     await expect(add).toBeDisabled()
     await form.getByLabel('Title').fill('Picnic')
     // The end moves with the start.
-    await form.getByLabel('Starts, time').fill('23:30')
-    await expect(form.getByLabel('Ends, time')).toHaveValue('00:30')
+    await chooseTime(form, 'Starts, time', '23:30')
+    await expectTime(form, 'Ends, time', '00:30')
     await expect(form.getByRole('button', { name: 'Ends: Dec 11, 2026' })).toBeVisible()
-    await form.getByLabel('Starts, time').fill('10:15')
+    await chooseTime(form, 'Starts, time', '10:15')
     await form.getByLabel('URL').fill('example.com/map')
     await add.click()
 
@@ -80,10 +81,10 @@ test.describe('adding', () => {
     await form.getByRole('button', { name: /January 5, 2027/ }).click()
     await expect(form.getByRole('button', { name: 'Ends: Jan 5, 2027' })).toBeVisible()
 
-    await form.getByLabel('Ends, time').fill('08:00')
+    await chooseTime(form, 'Ends, time', '08:00')
     await expect(form.getByText('The end must be after the start.')).toBeVisible()
     await expect(form.getByRole('button', { name: 'Add' })).toBeDisabled()
-    await form.getByLabel('Ends, time').fill('20:00')
+    await chooseTime(form, 'Ends, time', '20:00')
     await expect(form.getByRole('button', { name: 'Add' })).toBeEnabled()
   })
 
@@ -211,7 +212,7 @@ test('an end at midnight survives a visit to a task calendar', async ({ page }) 
   await sheet(page, 'Edit Task').getByRole('switch', { name: 'Time' }).click()
   await menu(sheet(page, 'Edit Task'), 'Calendar').selectOption({ label: 'Exams' })
   const form = sheet(page, 'Edit Event')
-  await expect(form.getByLabel('Ends, time')).toHaveValue('00:00')
+  await expectTime(form, 'Ends, time', '00:00')
   await form.getByLabel('Title').fill('Night exam')
   await form.getByRole('button', { name: 'Done' }).click()
   await expect(form).toHaveCount(0)
@@ -570,7 +571,7 @@ test.describe('small and wide screens', () => {
   }
 
   test('no field makes iOS zoom in', async ({ page }) => {
-    for (const path of ['/new', '/search', '/calendars/new', '/settings']) {
+    for (const path of ['/new', '/search', '/calendars/new']) {
       await open(page, path)
       const fields = page.locator('input, select, textarea')
       await expect(fields.first()).toBeAttached()

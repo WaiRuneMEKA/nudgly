@@ -7,6 +7,7 @@ import { FIRST_DATE, LAST_DATE } from '../../../../shared/monthGrid'
 import { layoutTimeline } from '../../../../shared/timelineLayout'
 import { useCalendarData } from '../../../data/calendarData'
 import type { VisibleItem } from '../../../data/visibleItems'
+import { prefersReducedMotion } from '../../../lib/motion'
 import { useNow } from '../../../lib/useNow'
 import { useScrollIndex } from '../../../lib/useScrollIndex'
 import { useWindowWidth } from '../../../lib/useWindowSize'
@@ -116,8 +117,16 @@ export function Timeline(props: Props) {
         .flatMap((entry) => (entry.isAllDay ? [] : entry.start))
       minutes = (starts.length > 0 ? Math.min(...starts) : DEFAULT_MINUTES) - 60
     }
-    element.scrollTop = getTop(minutes)
-    place.current = { top: element.scrollTop, isReady, request: nowRequest }
+    // On the same day, the way there shows.
+    const isSmooth =
+      isAsked &&
+      current.request !== -1 &&
+      Math.abs(element.scrollLeft - getPosition(target)) < 1 &&
+      !prefersReducedMotion()
+    const limit = element.scrollHeight - element.clientHeight
+    const top = Math.min(limit, Math.max(0, getTop(minutes)))
+    element.scrollTo({ top, behavior: isSmooth ? 'smooth' : 'instant' })
+    place.current = { top: isSmooth ? top : element.scrollTop, isReady, request: nowRequest }
   })
 
   const index = useScrollIndex({
@@ -163,6 +172,7 @@ export function Timeline(props: Props) {
   return (
     <main
       ref={scroller}
+      data-part="day"
       tabIndex={0}
       aria-label="Timeline"
       className={`no-scrollbar relative min-h-0 flex-1 snap-x snap-mandatory overflow-auto overscroll-contain [--separator:var(--grid-line)] [overflow-anchor:none] ${props.className ?? ''}`}

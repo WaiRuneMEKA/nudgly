@@ -23,7 +23,8 @@ async function open(page: Page, path = '/', tables = createSampleData()) {
 
 async function chooseView(page: Page, name: string) {
   await page.getByRole('button', { name: /^View: / }).click()
-  await page.getByRole('menuitemradio', { name, exact: true }).click()
+  // Before a real click, Playwright can scroll the page that the menu is in.
+  await page.getByRole('menuitemradio', { name, exact: true }).dispatchEvent('click')
 }
 
 const title = (page: Page) => page.getByRole('heading', { level: 1 })
@@ -53,7 +54,8 @@ async function waitUntilStill(locator: Locator) {
 
 /** Moves like a finger that lets go: by a distance, after which the browser snaps. */
 const scrollBy = (page: Page, selector: string, left: number, top: number) =>
-  page.locator(selector).evaluate(
+  // Not in what is left of a page before, which still moves away
+  page.locator(`${selector}:not([data-ghost], [data-ghost] *)`).evaluate(
     (element, distance) => {
       element.scrollBy({ ...distance, behavior: 'instant' })
     },

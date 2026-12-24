@@ -21,6 +21,8 @@
   --color-control-selected: var(--control-selected);
   --color-menu: var(--menu);
   --color-pill: var(--pill);
+  --color-wheel-band: var(--wheel-band);
+  --color-pressed: var(--pressed);
   --color-label-3: var(--label-3);
   --color-switch-on: var(--switch-on);
   --color-sheet-backdrop: var(--sheet-backdrop);
@@ -45,10 +47,10 @@
 
   --animate-appear-late: appear 0.2s 1s backwards;
 
-  --animate-appear: appear 0.35s backwards;
-  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
-  --animate-sheet-in: sheet-in 0.35s var(--ease-sheet) backwards;
-  --animate-sheet-out: sheet-out 0.35s ease-in forwards;
+  /* Keep the curve and the time in step with shared/motionCurves.ts. */
+  --ease-spring: cubic-bezier(0.23, 0.33, 0.1, 1.034);
+  --animate-appear: appear 0.25s backwards;
+  --animate-sheet-in: sheet-in 0.5s var(--ease-spring) backwards;
 
   @keyframes appear {
     from {
@@ -58,12 +60,6 @@
 
   @keyframes sheet-in {
     from {
-      transform: translateY(100%);
-    }
-  }
-
-  @keyframes sheet-out {
-    to {
       transform: translateY(100%);
     }
   }
@@ -92,15 +88,64 @@
     outline-offset: -2px;
   }
 
+  /* Short fades instead of movement. Animations from the code do the same, see lib/motion.ts. */
   @media (prefers-reduced-motion: reduce) {
+    .animate-sheet-in {
+      animation: appear 0.2s backwards !important;
+    }
+
     *,
     *::before,
     *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      transition-property: opacity, color, background-color !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* What a finger is on answers at once, and fades back. */
+@utility press {
+  transition: opacity 0.35s;
+
+  &:active {
+    opacity: 0.3;
+    transition-duration: 0s;
+  }
+}
+
+/* An item gets its strong color, which it keeps while its details are open. */
+@utility press-item {
+  transition:
+    background-color 0.4s,
+    color 0.4s;
+
+  &:active,
+  &[data-opened] {
+    background-color: var(--item-strong);
+    color: var(--item-onStrong);
+    transition-duration: 0s;
+  }
+}
+
+/* The same for a row, or for an item. It keeps its color while the page that it opens is there. */
+@utility press-row {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--press-color, var(--pressed));
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s;
+  }
+
+  &:active::after,
+  &[data-opened]::after {
+    opacity: 1;
+    transition-duration: 0s;
   }
 }
 
@@ -132,6 +177,11 @@
       inset: 0 0 auto var(--row-inset, 16px);
       border-top: 0.5px solid var(--separator);
       pointer-events: none;
+    }
+
+    /* A row that is closed */
+    &:empty::before {
+      display: none;
     }
   }
 }

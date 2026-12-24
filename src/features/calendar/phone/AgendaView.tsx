@@ -96,11 +96,12 @@ export function AgendaView({ date, today, timezone, menu }: PhoneViewProps & Wit
 
   return (
     <PhoneShell
+      place={{ view: 'day', style: 'list', date: topDay }}
       onToday={() => {
         void navigate(getDayPath(today), { replace: true })
       }}
     >
-      <div ref={scroller} className="no-scrollbar h-full overflow-y-auto">
+      <div ref={scroller} className="no-scrollbar h-full overflow-y-auto" data-scroller>
         <header className="sticky top-0 z-10 bg-bar pt-bar-top backdrop-blur-xl">
           <h1 className="sr-only">{getDayTitle(topDay)}</h1>
           <TopBar
@@ -134,6 +135,7 @@ export function AgendaView({ date, today, timezone, menu }: PhoneViewProps & Wit
                 isShown(section) && (
                   <section
                     key={day}
+                    data-part={section >= target ? 'day' : undefined}
                     aria-label={formatFullDate(day)}
                     className="absolute inset-x-0"
                     style={{

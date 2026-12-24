@@ -28,7 +28,7 @@ export function TextRow({ children }: { children: ReactNode }) {
 export function LinkRow(props: { to: string; state?: unknown; children: ReactNode }) {
   const { to, state, children } = props
   return (
-    <Link to={to} state={state} className={`${ROW} justify-between`}>
+    <Link to={to} state={state} className={`press-row ${ROW} justify-between`}>
       {children}
       <ChevronRight aria-hidden size={18} strokeWidth={2.25} className="text-label-2" />
     </Link>
@@ -48,7 +48,7 @@ export function ButtonRow({ type = 'button', disabled, onClick, children }: Butt
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className={`${ROW} text-accent disabled:text-label-2`}
+      className={`press-row ${ROW} text-accent disabled:text-label-2`}
     >
       {children}
     </button>

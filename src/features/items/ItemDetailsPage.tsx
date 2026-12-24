@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { getAlertLabel, getAlertTitle, sortAlerts } from '../../../shared/alertChoices'
 import { getFirstEntry } from '../../../shared/calendarDays'
 import { getDateLines } from '../../../shared/dateLines'
-import { getMonthLabel } from '../../../shared/dateNames'
+import { getDayLabel, getMonthLabel } from '../../../shared/dateNames'
 import { getLocalDate, isLocalDate } from '../../../shared/localTime'
 import {
   getOccurrencesByDate,
@@ -145,7 +145,7 @@ function Details({
   )
 }
 
-const BACK = '-ml-0.5 flex h-11 items-center pr-3 text-accent'
+const BACK = 'press -ml-0.5 flex h-11 items-center pr-3 text-accent'
 
 /** Everything about one item, or about one occurrence of a series. */
 export function ItemDetailsPage() {
@@ -175,7 +175,11 @@ export function ItemDetailsPage() {
   if (item && occurrence && isDated(occurrence)) {
     date = getFirstEntry(item, occurrence, getDeviceTimezone()).first
   }
-  const label = below === '/search' ? 'Search' : getMonthLabel(date, today)
+  const belowDay = below?.match(/^\/day\/(.+)/)?.[1]
+  let label = getMonthLabel(date, today)
+  if (below === '/search') label = 'Search'
+  // The day that was open, or the one next to it where the item is.
+  else if (belowDay !== undefined) label = getDayLabel(belowDay > date ? belowDay : date, today)
   const backContent = (
     <>
       <ChevronLeft aria-hidden size={33} strokeWidth={1.9} />
@@ -234,7 +238,7 @@ export function ItemDetailsPage() {
         {canChange && (
           <LayerLink
             to={`/items/${item.id}/edit`}
-            className="flex h-11 min-w-11 items-center justify-self-end px-4 text-accent"
+            className="press flex h-11 min-w-11 items-center justify-self-end px-4 text-accent"
           >
             Edit
           </LayerLink>
@@ -264,7 +268,7 @@ export function ItemDetailsPage() {
             onClick={() => {
               setIsAsking(true)
             }}
-            className="mx-auto flex h-11 items-center px-4 text-accent disabled:text-label-3"
+            className="press mx-auto flex h-11 items-center px-4 text-accent disabled:text-label-3"
           >
             Delete {kind}
           </button>

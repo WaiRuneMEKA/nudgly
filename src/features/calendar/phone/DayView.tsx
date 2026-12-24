@@ -56,12 +56,13 @@ export function DayView({
 
   return (
     <PhoneShell
+      place={{ view: 'day', style: String(dayCount), date }}
       onToday={() => {
         setNowRequest(nowRequest + 1)
         open(today)
       }}
     >
-      <header className="hairline-b shrink-0 bg-bar pt-bar-top">
+      <header className="hairline-b relative z-10 shrink-0 bg-bar pt-bar-top">
         <h1 className="sr-only">{getDayTitle(date)}</h1>
         <TopBar
           back={{

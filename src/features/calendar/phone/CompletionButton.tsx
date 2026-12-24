@@ -30,7 +30,14 @@ export function CompletionButton({
       style={getItemStyle(item.color)}
       className="-ml-3 flex size-11 shrink-0 items-center justify-center"
     >
-      <TaskCircle isCompleted={isCompleted} size={20} />
+      <span className="relative grid">
+        <TaskCircle isCompleted={false} size={20} />
+        <span
+          className={`absolute inset-0 grid transition-[clip-path,opacity] duration-250 ease-out ${isCompleted ? '[clip-path:circle(75%)]' : 'opacity-0 [clip-path:circle(0%)]'}`}
+        >
+          <TaskCircle isCompleted size={20} />
+        </span>
+      </span>
     </button>
   )
 }

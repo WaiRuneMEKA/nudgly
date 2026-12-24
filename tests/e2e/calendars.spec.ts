@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createSampleData } from './sampleData.ts'
 import { mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
+import { chooseTime } from './timeWheel.ts'
 
 test.use({
   viewport: { width: 402, height: 874 },
@@ -151,7 +152,7 @@ test('the alert time of all-day items', async ({ page }) => {
   await page.getByRole('link', { name: 'Settings' }).click()
   const settings = sheet(page, 'Settings')
   await expect(settings.getByText(/keep their time/)).toBeVisible()
-  await settings.getByLabel('All-Day Alert Time').fill('07:30')
+  await chooseTime(settings, 'All-Day Alert Time', '07:30')
   // Closing the page at once does not lose it.
   await settings.getByRole('button', { name: 'Calendars' }).click()
   await expect

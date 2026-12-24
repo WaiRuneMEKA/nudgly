@@ -13,6 +13,7 @@ import {
 import type { Reminder } from '../../../shared/alerts'
 import { addDays, getLocalDate } from '../../../shared/localTime'
 import { getScheduleType, type Schedule, type ScheduleType } from '../../../shared/schedule'
+import { Reveal } from '../../components/Reveal'
 import { DateRow, FormGroup, SelectRow } from '../../components/FormRows'
 
 const NONE = ''
@@ -55,7 +56,8 @@ export function AlertRows({ alerts, schedule, timezone, allDayTime, now, onChang
     alerts.length < MAX_ALERTS ? [...alerts, undefined] : [...alerts]
   return (
     <FormGroup>
-      {rows.map((alert, index) => {
+      {Array.from({ length: MAX_ALERTS }, (_, index) => {
+        const alert = rows[index]
         const title = getAlertTitle(index)
         const choices = getChoices(type, allDayTime, alert)
         const replace = (next: Reminder | undefined) => {
@@ -64,7 +66,7 @@ export function AlertRows({ alerts, schedule, timezone, allDayTime, now, onChang
         const isFixed = alert?.type === 'absolute'
         const fixed = isFixed ? readFixedAlert(alert, timezone) : null
         return (
-          <div key={index}>
+          <Reveal key={index} isOpen={index < rows.length}>
             <SelectRow
               label={title}
               value={alert ? (isFixed ? FIXED : getAlertKey(alert)) : NONE}
@@ -81,20 +83,24 @@ export function AlertRows({ alerts, schedule, timezone, allDayTime, now, onChang
                 else replace(choices.find((choice) => getAlertKey(choice) === value))
               }}
             />
-            {fixed && (
-              <DateRow
-                label={`${title} on`}
-                date={fixed.date}
-                time={fixed.time}
-                onDateChange={(date) => {
-                  replace(createFixedAlert(date, fixed.time, timezone))
-                }}
-                onTimeChange={(time) => {
-                  replace(createFixedAlert(fixed.date, time, timezone))
-                }}
-              />
-            )}
-          </div>
+            <Reveal isOpen={fixed !== null}>
+              {fixed && (
+                <DateRow
+                  label={`${title} on`}
+                  date={fixed.date}
+                  time={fixed.time}
+                  onDateChange={(date) => {
+                    replace(createFixedAlert(date, fixed.time, timezone))
+                  }}
+                  onTimeChange={(time) => {
+                    const next = createFixedAlert(fixed.date, time, timezone)
+                    replace(next)
+                    return readFixedAlert(next, timezone).time
+                  }}
+                />
+              )}
+            </Reveal>
+          </Reveal>
         )
       })}
     </FormGroup>

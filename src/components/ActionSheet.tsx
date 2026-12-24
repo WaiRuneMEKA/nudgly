@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { FADE, prefersReducedMotion, startScene } from '../lib/motion'
 
 interface Props {
   message: string
@@ -14,6 +15,33 @@ export function ActionSheet({ message, actions, cancelLabel = 'Cancel', onCancel
     dialog.current?.showModal()
     // Not the first button, which is the one that loses something.
     dialog.current?.focus()
+  }, [])
+
+  // The browser closes a dialog at once. What it showed leaves on its own.
+  useLayoutEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    return () => {
+      const box = element.getBoundingClientRect()
+      queueMicrotask(() => {
+        if (element.isConnected || box.height === 0) return
+        const scene = startScene()
+        const host = document.createElement('div')
+        host.className = 'pointer-events-none fixed inset-0 z-50'
+        const dim = document.createElement('div')
+        dim.className = 'absolute inset-0 bg-sheet-dim'
+        scene.addGhost(document.body, host)
+        host.append(dim)
+        element.classList.remove('animate-sheet-in')
+        scene.addGhost(host, element, box)
+        if (prefersReducedMotion()) {
+          scene.animate(host, [{ opacity: 1 }, { opacity: 0 }], FADE)
+          return
+        }
+        scene.animate(dim, [{ opacity: 1 }, { opacity: 0 }])
+        scene.animate(element, [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }])
+      })
+    }
   }, [])
 
   return (
@@ -38,7 +66,7 @@ export function ActionSheet({ message, actions, cancelLabel = 'Cancel', onCancel
             key={label}
             type="button"
             onClick={onPress}
-            className={`block h-[57px] w-full text-[20px] ${isDestructive ? 'text-accent' : ''}`}
+            className={`press-row block h-[57px] w-full text-[20px] ${isDestructive ? 'text-accent' : ''}`}
           >
             {label}
           </button>
@@ -47,7 +75,7 @@ export function ActionSheet({ message, actions, cancelLabel = 'Cancel', onCancel
       <button
         type="button"
         onClick={onCancel}
-        className="mt-2 block h-[57px] w-full rounded-[13px] bg-bg-row text-[20px] font-semibold"
+        className="press-row mt-2 block h-[57px] w-full rounded-[13px] bg-bg-row text-[20px] font-semibold"
       >
         {cancelLabel}
       </button>

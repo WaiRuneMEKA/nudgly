@@ -58,7 +58,7 @@ export function SearchPage() {
   const isEmpty = result !== null && count + result.undated.length === 0
 
   return (
-    <div className="flex h-full flex-col bg-bg">
+    <div className={`flex h-full flex-col ${query === '' ? '' : 'bg-bg'}`}>
       <header className="hairline-b shrink-0 bg-bar pt-bar-top pr-safe-right pl-safe-left">
         <h1 className="sr-only">Search</h1>
         <form
@@ -110,7 +110,7 @@ export function SearchPage() {
               </button>
             )}
           </div>
-          <button type="button" onClick={close} className="h-11 px-4 text-accent">
+          <button type="button" onClick={close} className="press h-11 px-4 text-accent">
             Cancel
           </button>
         </form>
@@ -155,7 +155,9 @@ export function SearchPage() {
           </>
         )}
       </main>
-      <Notices />
+      <div className="bg-bg">
+        <Notices />
+      </div>
     </div>
   )
 }

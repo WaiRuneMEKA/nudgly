@@ -1,5 +1,12 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import {
   formatFullDate,
   formatMonthAndYear,
@@ -10,6 +17,7 @@ import { addDays, getLocalDate, type LocalDate } from '../../shared/localTime'
 import { getMonthIndex, getMonthStart, getMonthWeeks } from '../../shared/monthGrid'
 import { FIRST_ITEM_DATE, LAST_ITEM_DATE } from '../../shared/schedule'
 import { WEEKDAYS } from '../../shared/weekdays'
+import { prefersReducedMotion, startScene, type Scene } from '../lib/motion'
 import { getDeviceTimezone } from '../lib/timezone'
 
 const FIRST_MONTH = getMonthIndex(FIRST_ITEM_DATE)
@@ -28,6 +36,39 @@ interface Props {
   onChange: (date: LocalDate) => void
 }
 
+/** The next month comes from the side, and the one before leaves on the other. */
+function useMonthMotion(grid: RefObject<HTMLElement | null>, month: number) {
+  const last = useRef<{ month: number; element: HTMLElement; height: number } | null>(null)
+  const scene = useRef<Scene | null>(null)
+  useLayoutEffect(() => {
+    const host = grid.current
+    const element = host?.querySelector<HTMLElement>(':scope > :not([data-ghost])')
+    if (!host || !element) return
+    const before = last.current
+    last.current = { month, element, height: element.offsetHeight }
+    if (!before || before.month === month || prefersReducedMotion()) return
+    scene.current?.finish()
+    const next = startScene()
+    scene.current = next
+    const side = month > before.month ? 100 : -100
+    next.setStyle(host, 'overflow', 'hidden')
+    next.addGhost(host, before.element)
+    next.setStyle(before.element, 'position', 'absolute')
+    next.setStyle(before.element, 'inset', '0 0 auto')
+    next.animate(before.element, [
+      { transform: 'translateX(0)' },
+      { transform: `translateX(${-side}%)` },
+    ])
+    next.animate(element, [{ transform: `translateX(${side}%)` }, { transform: 'translateX(0)' }])
+    if (before.height !== element.offsetHeight) {
+      next.animate(host, [
+        { height: `${before.height}px` },
+        { height: `${element.offsetHeight}px` },
+      ])
+    }
+  }, [grid, month])
+}
+
 /**
  * The month of iOS date fields. The one of the system follows the region of the phone, and can show
  * years of the Buddhist calendar.
@@ -38,6 +79,7 @@ export function DatePicker({ label, value, onChange }: Props) {
   /** The day that the arrow keys went to */
   const [focused, setFocused] = useState<LocalDate | null>(null)
   const grid = useRef<HTMLDivElement>(null)
+  useMonthMotion(grid, month)
   const today = getLocalDate(new Date(), getDeviceTimezone())
 
   useEffect(() => {
@@ -71,7 +113,7 @@ export function DatePicker({ label, value, onChange }: Props) {
           onClick={() => {
             setChoosesMonth(!choosesMonth)
           }}
-          className="mr-auto flex h-11 items-center gap-1 px-3.5 font-semibold"
+          className="press mr-auto flex h-11 items-center gap-1 px-3.5 font-semibold"
         >
           <span aria-live="polite">{formatMonthAndYear(getMonthStart(month))}</span>
           <ChevronRight
@@ -88,7 +130,7 @@ export function DatePicker({ label, value, onChange }: Props) {
           onClick={() => {
             go(month - step)
           }}
-          className="flex size-11 items-center justify-center text-accent disabled:text-label-3"
+          className="press flex size-11 items-center justify-center text-accent disabled:text-label-3"
         >
           <ChevronLeft aria-hidden size={28} strokeWidth={2.1} />
         </button>
@@ -99,7 +141,7 @@ export function DatePicker({ label, value, onChange }: Props) {
           onClick={() => {
             go(month + step)
           }}
-          className="flex size-11 items-center justify-center text-accent disabled:text-label-3"
+          className="press flex size-11 items-center justify-center text-accent disabled:text-label-3"
         >
           <ChevronRight aria-hidden size={28} strokeWidth={2.1} />
         </button>
@@ -135,35 +177,37 @@ export function DatePicker({ label, value, onChange }: Props) {
               </li>
             ))}
           </ul>
-          <div ref={grid} onKeyDown={handleKey}>
-            {getMonthWeeks(month).map((week, number) => (
-              <div key={number} className="grid h-[52.7px] grid-cols-7">
-                {week.map((date, weekday) =>
-                  date === null ? (
-                    <span key={weekday} />
-                  ) : (
-                    <button
-                      key={weekday}
-                      type="button"
-                      aria-label={formatFullDate(date)}
-                      aria-pressed={date === value}
-                      aria-current={date === today ? 'date' : undefined}
-                      tabIndex={date === (tabStop ?? getMonthStart(month)) ? 0 : -1}
-                      onClick={() => {
-                        onChange(date)
-                      }}
-                      className="flex items-center justify-center"
-                    >
-                      <span
-                        className={`flex aspect-square w-full max-w-11 items-center justify-center rounded-full text-[20px] ${date === value ? 'bg-accent font-semibold text-on-accent' : ''} ${date === today && date !== value ? 'text-accent' : ''}`}
+          <div ref={grid} onKeyDown={handleKey} className="relative">
+            <div key={month}>
+              {getMonthWeeks(month).map((week, number) => (
+                <div key={number} className="grid h-[52.7px] grid-cols-7">
+                  {week.map((date, weekday) =>
+                    date === null ? (
+                      <span key={weekday} />
+                    ) : (
+                      <button
+                        key={weekday}
+                        type="button"
+                        aria-label={formatFullDate(date)}
+                        aria-pressed={date === value}
+                        aria-current={date === today ? 'date' : undefined}
+                        tabIndex={date === (tabStop ?? getMonthStart(month)) ? 0 : -1}
+                        onClick={() => {
+                          onChange(date)
+                        }}
+                        className="flex items-center justify-center"
                       >
-                        {getDayNumber(date)}
-                      </span>
-                    </button>
-                  ),
-                )}
-              </div>
-            ))}
+                        <span
+                          className={`flex aspect-square w-full max-w-11 items-center justify-center rounded-full text-[20px] transition-colors duration-200 ${date === value ? 'bg-accent font-semibold text-on-accent' : ''} ${date === today && date !== value ? 'text-accent' : ''}`}
+                        >
+                          {getDayNumber(date)}
+                        </span>
+                      </button>
+                    ),
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         </>
       )}
