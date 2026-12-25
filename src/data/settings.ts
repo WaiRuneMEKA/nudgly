@@ -16,6 +16,12 @@ export function settingsQuery(client: AppClient) {
   })
 }
 
+const DEFAULT_ALERT_TIME = '09:00'
+
+/** For new alerts of all-day items, such as "09:00". */
+export const getAllDayAlertTime = (settings: Settings | null | undefined) =>
+  settings?.all_day_alert_time.slice(0, 5) ?? DEFAULT_ALERT_TIME
+
 export function updateSettingsMutation(client: AppClient) {
   return mutationOptions({
     mutationFn: (change: SettingsChange) =>

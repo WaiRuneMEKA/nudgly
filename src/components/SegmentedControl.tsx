@@ -1,13 +1,20 @@
-interface Props {
+interface Props<Option extends string> {
   label: string
-  options: readonly string[]
-  selected: string
+  options: readonly Option[]
+  selected: Option
+  /** Disabled without it, until the views behind it exist. */
+  onSelect?: (option: Option) => void
   /** "touch" keeps the look of the iOS control but gives each segment a 44px high target. */
   size: 'touch' | 'compact'
 }
 
-/** Segmented control. Disabled until the views behind it exist. */
-export function SegmentedControl({ label, options, selected, size }: Props) {
+export function SegmentedControl<Option extends string>({
+  label,
+  options,
+  selected,
+  onSelect,
+  size,
+}: Props<Option>) {
   const isTouch = size === 'touch'
   return (
     <div
@@ -22,8 +29,9 @@ export function SegmentedControl({ label, options, selected, size }: Props) {
         <button
           key={option}
           type="button"
-          disabled
+          disabled={!onSelect}
           aria-pressed={option === selected}
+          onClick={() => onSelect?.(option)}
           className={`relative flex flex-1 items-center justify-center px-0.5 ${isTouch ? 'min-w-11' : 'min-w-15'}`}
         >
           <span

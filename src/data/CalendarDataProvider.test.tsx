@@ -23,6 +23,8 @@ let requests: string[]
 let fails: (path: string) => boolean
 /** The request that toggles a task waits for this. */
 let completionAnswer: Promise<Response>
+/** The same for the requests that save an item, one after the other. */
+let saveAnswers: Promise<Response>[]
 let data: CalendarData
 let notices: Notices
 
@@ -56,6 +58,7 @@ beforeEach(() => {
       return new Response(null, { status: 204 })
     }
     if (path === 'rpc/set_occurrence_completed') return completionAnswer
+    if (path === 'rpc/save_item') return saveAnswers.shift() ?? Response.error()
     const isNextPage = searchParams.has('id') || searchParams.has('or')
     return Response.json(isNextPage ? [] : (tables[path] ?? []))
   })
@@ -161,5 +164,61 @@ test('a completed task shows at once, and a failure takes back only that occurre
   })
   await waitFor(() => {
     expect(getStates()).toEqual(['2026-12-22'])
+  })
+})
+
+test('a moved item shows its last place at once, and a failure takes it back', async () => {
+  const stored = {
+    ...ITEM,
+    rev: 1,
+    updated_at: 'x',
+    deleted_at: null,
+    all_day: true,
+    start_at: null,
+    end_at: null,
+    start_date: '2026-12-22',
+    end_date: '2026-12-22',
+    timezone: 'Asia/Bangkok',
+  }
+  tables.items = [stored]
+  tables.user_settings = [{ timezone: 'Asia/Bangkok', all_day_alert_time: '09:00:00' }]
+  const answers: ((response: Response) => void)[] = []
+  saveAnswers = [0, 1].map(() => new Promise((resolve) => answers.push(resolve)))
+  renderData()
+  await screen.findByText('ready')
+  const getDay = () => data.items[0]?.start_date
+  const move = (day: string) => {
+    act(() => {
+      const [item] = data.items
+      if (!item) throw new Error('No item')
+      const { all_day, start_at, end_at, timezone } = item
+      const schedule = { all_day, start_at, end_at, timezone, start_date: day, end_date: day }
+      void data.moveItem(item, schedule)
+    })
+    return waitFor(() => {
+      expect(getDay()).toBe(day)
+    })
+  }
+
+  await move('2026-12-23')
+  await move('2026-12-24')
+  // The second one waits for the first.
+  expect(count('rpc/save_item')).toBe(1)
+  const saved = { ...stored, rev: 2, start_date: '2026-12-23', end_date: '2026-12-23' }
+  tables.items = [saved]
+  answers[0]?.(Response.json([saved]))
+  await waitFor(() => {
+    expect(count('rpc/save_item')).toBe(2)
+  })
+  expect(getDay()).toBe('2026-12-24')
+  expect(notices.get()).toBeNull()
+
+  answers[1]?.(Response.json({ code: '42501', message: 'no' }, { status: 403 }))
+  await waitFor(() => {
+    expect(notices.get()?.text).toBe('The change could not be saved.')
+  })
+  // Not where it was at first: that far, the first move was saved.
+  await waitFor(() => {
+    expect(getDay()).toBe('2026-12-23')
   })
 })

@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react'
 import { useLocation, useRoutes, type RouteObject } from 'react-router'
+import { WaitingItem } from '../features/items/WaitingItem'
 import { forgetTraversal, isShownByBrowser } from '../lib/browserTransition'
 import { finishScenes } from '../lib/motion'
 import { playLayers, rememberLayer, type LayerMotion } from './layerMotion'
@@ -37,17 +38,21 @@ interface FrameProps {
   isBehindSheet: boolean
   /** Below another page, which covers all of it */
   isHidden: boolean
+  /** Only items are above it, and they lie beside each other */
+  isUsable: boolean
   isBottom: boolean
   children: ReactNode
 }
 
-function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: FrameProps) {
+function Frame(props: FrameProps) {
+  const { layer, isTop, isBehindSheet, isHidden, isUsable, isBottom, children } = props
   const root = useRef<HTMLDivElement>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
   const isLandscape = useIsLandscape()
   const layout = useLayout()
   const isCard = layout === 'phone' && !isLandscape
   const isSheet = layer.kind === 'sheet'
+  const isPopover = layer.kind === 'popover'
   const { close, pullDownRef } = useLayer()
 
   // Before the one of useSheetPull, which forgets how far the sheet was pulled.
@@ -69,7 +74,8 @@ function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: Fr
 
   // The focus moves into what opens, and back to where it was.
   useLayoutEffect(() => {
-    if (!isTop) return
+    // A popover takes the focus itself, when it knows its place.
+    if (!isTop || isPopover) return
     const previous = lastFocus.current
     if (previous?.isConnected) previous.focus({ preventScroll: true })
     else if (
@@ -80,7 +86,7 @@ function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: Fr
     ) {
       root.current?.focus({ preventScroll: true })
     }
-  }, [isTop, isBottom])
+  }, [isTop, isBottom, isPopover])
 
   let motion: LayerMotion = layout === 'mac' ? 'fade' : 'push'
   let position = 'inset-0'
@@ -90,7 +96,8 @@ function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: Fr
     else if (layout === 'mac') {
       position = 'inset-x-0 top-8 bottom-8 mx-auto max-w-[560px] rounded-[10px]'
     }
-  } else if (isSearch(layer)) motion = 'search'
+  } else if (isPopover) motion = 'popover'
+  else if (isSearch(layer)) motion = 'search'
   const isBehindCard = isBehindSheet && isCard
   return (
     <>
@@ -102,8 +109,8 @@ function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: Fr
         data-layer={motion}
         data-card={isSheet && isCard ? '' : undefined}
         tabIndex={-1}
-        inert={!isTop}
-        aria-hidden={!isTop || undefined}
+        inert={!isUsable}
+        aria-hidden={!isUsable || undefined}
         {...(isSheet && {
           role: 'dialog',
           'aria-modal': true,
@@ -112,7 +119,7 @@ function Frame({ layer, isTop, isBehindSheet, isHidden, isBottom, children }: Fr
         onFocus={(event) => {
           if (event.target !== root.current) lastFocus.current = event.target
         }}
-        className={`absolute isolate origin-top overflow-hidden outline-none ${position} ${isSheet ? 'bg-bg-grouped' : ''} ${isHidden ? 'invisible' : ''} ${isBehindCard ? '[transform:translateY(var(--sheet-behind-top))_scale(0.92)] rounded-t-[11px]' : ''}`}
+        className={`absolute isolate origin-top overflow-hidden outline-none ${position} ${isSheet ? 'bg-bg-grouped' : ''} ${isPopover ? 'pointer-events-none' : ''} ${isHidden ? 'invisible' : ''} ${isBehindCard ? '[transform:translateY(var(--sheet-behind-top))_scale(0.92)] rounded-t-[11px]' : ''}`}
       >
         {children}
         <div data-ghosts className="pointer-events-none absolute inset-0 z-40 overflow-hidden" />
@@ -151,23 +158,30 @@ function LayerControls({ layerKey, isTop, onClose, children }: ControlsProps) {
   return <LayerContext value={control}>{children}</LayerContext>
 }
 
+/** While the page of an item is loaded for the first time, Escape already leads back. */
+function WaitingPopover() {
+  return <WaitingItem onCancel={useLayer().close} />
+}
+
 /**
  * The pages that are open, on top of each other. Only the one at the top can be used. The address
  * alone decides which ones there are. Their motion comes after that, see layerMotion.
  */
 export function LayerStack({ routes }: { routes: RouteObject[] }) {
   const location = useLocation()
-  const leave = useLeave()
-  const layers = getLayers(location)
+  const layout = useLayout()
+  const leave = useLeave(layout)
+  const layers = getLayers(location, layout)
   const top = layers.at(-1)
   const count = layers.length
+  const topKind = top?.kind
   const root = useRef<HTMLDivElement>(null)
 
   const latestLeave = useRef(leave)
   const latestKey = useRef(location.key)
   /** The layer that is on its way out, because the address changes a moment later */
   const leavingKey = useRef<string>(undefined)
-  const shownCount = useRef<number>(undefined)
+  const shown = useRef<{ key: string; count: number; kind: Layer['kind'] | undefined }>(undefined)
   const tapped = useRef<Element | null>(null)
   const lastTap = useRef<Tap | null>(null)
   /** The tap that has closed a layer */
@@ -177,14 +191,17 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
     latestKey.current = location.key
   })
   useLayoutEffect(() => {
-    const before = shownCount.current
-    shownCount.current = count
+    const before = shown.current
+    shown.current = { key: location.key, count, kind: topKind }
     leavingKey.current = undefined
-    if (!root.current || before === undefined || before === count) return
+    if (!root.current || before === undefined || before.count === count) return
+    // The window has only changed between the layouts, which have other layers.
+    if (before.key === location.key) return
     // The item that was opened keeps its color until its page closes.
-    if (count > before) tapped.current?.setAttribute('data-opened', '')
+    if (count > before.count) tapped.current?.setAttribute('data-opened', '')
     else {
-      closingTap.current = lastTap.current
+      // What is beside a popover can be clicked at once.
+      closingTap.current = before.kind === 'popover' ? null : lastTap.current
       const top = [...root.current.querySelectorAll(':scope > [data-layer]:not([data-ghost])')].at(
         -1,
       )
@@ -195,8 +212,8 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
     }
     tapped.current = null
     if (isShownByBrowser(location.key)) return
-    playLayers(root.current, count > before ? 'opened' : 'closed')
-  }, [location.key, count])
+    playLayers(root.current, count > before.count ? 'opened' : 'closed')
+  }, [location.key, count, topKind])
   // After the pages in it, whose effects run first.
   useLayoutEffect(forgetTraversal, [location.key])
 
@@ -249,9 +266,11 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
     >
       {layers.map((layer, index) => {
         const isTop = layer === top
+        const above = layers.slice(index + 1)
+        const isBesidePopover = above.at(-1)?.kind === 'popover'
         return (
           <LayerControls
-            key={index}
+            key={layer.key}
             layerKey={layer.location.key}
             isTop={isTop}
             onClose={closeLayer}
@@ -261,11 +280,19 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
               isTop={isTop}
               isBottom={index === 0}
               isBehindSheet={layers[index + 1]?.kind === 'sheet'}
-              isHidden={layers
-                .slice(index + 1)
-                .some((other) => other.kind === 'page' && !isSearch(other))}
+              isHidden={
+                above.some((other) => other.kind === 'page' && !isSearch(other)) ||
+                // The calendar shows where the item is.
+                (isBesidePopover && isSearch(layer))
+              }
+              isUsable={
+                isTop ||
+                (isBesidePopover &&
+                  !isSearch(layer) &&
+                  above.every((other) => other.kind === 'popover' || isSearch(other)))
+              }
             >
-              <Suspense>
+              <Suspense fallback={layer.kind === 'popover' && <WaitingPopover />}>
                 <Pages routes={routes} layer={layer} />
               </Suspense>
             </Frame>

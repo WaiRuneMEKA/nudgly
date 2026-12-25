@@ -40,9 +40,14 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - `src/features/calendar/phone/`: the iPhone calendar. The address holds the date, and scrolling changes
   it (`src/lib/useScrollIndex.ts`). Scrollers place months and days at positions that never change and
   render only those near the screen, because iOS jumps when content is added above.
+- `src/features/calendar/mac/`: the Mac calendar. `EventGrid.tsx` (month, week, day) is the only file that
+  imports FullCalendar 7. `useMacFiles.ts` loads it together with the item popover, and never on an
+  iPhone. Every item has a `data-entry` with the id and the occurrence, and `openEntry` in
+  `MacCalendar.tsx` opens it. `openItem.ts` is what the calendar and the open item know about each other.
 - `src/features/items/`: details and the add/edit form. `draft.ts` turns an item into what the form holds
   and back into what `save_item` gets. The rules for dates and alerts are in `shared/schedule.ts` and
-  `shared/alertChoices.ts`.
+  `shared/alertChoices.ts`. `useItemForm.ts` holds the form and saves it for both layouts: `ItemSheet.tsx`
+  draws it on a phone, and `mac/ItemPopover.tsx` beside the item on a Mac, or in the panel of a day.
 - `src/components/`: UI used by several features. Every short message uses `useNotices()` and `NoticeBar`.
 - `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data.
   Pages get it from `useCalendarData()`, and the Supabase client for mutations from `useAppClient()`.
@@ -107,7 +112,27 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   `useRowMotion` and the classes `press`, `press-row` and `press-item`. `calendarMotion.ts` finds its parts by
   `data-part`, `data-row`, `data-month` and `data-small-month`.
 - Call `announceTraversal()` before code goes back in the history, or it counts as an iOS edge swipe.
-- Times are entered with `TimeWheel`, never with a native time field.
+- Times are entered with `TimeWheel`, never with a native time field. On a Mac they are typed, in our own
+  text fields (`mac/TypedField.tsx`, rules in `shared/typedTimes.ts`), as native ones follow the system.
+- On a Mac, an item saves itself when it is left (`useAutoSave.ts`), and stays open when that fails. What
+  was clicked outside goes on after that, through `closeOpenItemFor`. Nothing can be dragged while the
+  open item has changes. A new item that nobody touched is saved by Return, or when its times were
+  marked in the calendar, and dropped otherwise.
+- Delete the version of an item that the user sees, never a newer one from the cache.
+- Backspace and Delete never delete an open item, wherever the focus is. Only its button does. They delete
+  the selected item of the calendar while nothing is open.
+- A version from another device goes into the open form with `reset`, never with a new `key`: the focus, the
+  cursor and the open fields stay. Where a button goes away, the focus moves to what it has opened.
+- Ask `isComposing()` before Return or Escape does something, and ignore `event.repeat` for Return.
+- A shortcut that comes before the page of the new address is drawn waits for it, except for Delete.
+- FullCalendar only draws. It gets local times as if they were UTC, and `shared/calendarBlocks.ts` turns
+  items into blocks and drags into schedules. Use `@fullcalendar/react` 7 only: no v6 packages, no premium
+  plugins, no rrule plugin. While something is dragged, its list of events must not change.
+- A dragged item is saved with `moveItem` of `useCalendarData()`. Series cannot be dragged yet. The calendar
+  keeps its old list until the items know about the move, or the item jumps back for a moment.
+- The service worker keeps the `EventGrid-*` files only on a Mac, which asks for them
+  (`src/lib/macFiles.ts`). Code that only a Mac needs belongs in that chunk. Load it with
+  `await import()`: with `.then()`, the build does not report styles that fail.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
   tap handler, with nothing awaited before it.

@@ -14,8 +14,9 @@ import { NotFoundPage } from './NotFoundPage'
 
 export function createRoutes({ push, session }: Backend): RouteObject[] {
   return [
-    { path: '/', element: <CalendarPage view="month" /> },
+    { path: '/', element: <CalendarPage /> },
     { path: '/month/:date', element: <CalendarPage view="month" /> },
+    { path: '/week/:date', element: <CalendarPage view="week" /> },
     { path: '/day/:date', element: <CalendarPage view="day" /> },
     { path: '/year/:year', element: <CalendarPage view="year" /> },
     { path: '/tasks', element: <TasksPage /> },

@@ -9,8 +9,11 @@ import {
   type Scene,
 } from '../lib/motion'
 
-/** How a layer opens. A search comes from the top, and other pages from the right. */
-export type LayerMotion = 'sheet' | 'push' | 'search' | 'fade'
+/**
+ * How a layer opens. A search comes from the top, and other pages from the right. A popover fades in
+ * itself, because it waits for its place.
+ */
+export type LayerMotion = 'sheet' | 'push' | 'search' | 'fade' | 'popover'
 
 const SCENE = 'layers'
 /** Of the page behind a sheet */
@@ -155,7 +158,7 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
     const top = frames.at(-1)
     const below = frames.at(-2)
     const motion = top?.dataset.layer
-    if (!top || motion === undefined) return
+    if (!top || motion === undefined || motion === 'popover') return
     finishScene(SCENE)
     const origins = new Map([[container, container.getBoundingClientRect()]])
     const height = top.offsetHeight
@@ -183,6 +186,13 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
   if (!closed || closed.element.isConnected) return
   const { element, offset, height, backdrop } = closed
   const motion = element.dataset.layer ?? ''
+  if (motion === 'popover') {
+    const scene = startScene()
+    scene.addGhost(container, element)
+    scene.animate(element, [{ opacity: 1 }, { opacity: 0 }], FADE)
+    scene.play()
+    return
+  }
   const below = frames.at(-1)
   finishScene(SCENE)
   const origins = new Map([[container, container.getBoundingClientRect()]])

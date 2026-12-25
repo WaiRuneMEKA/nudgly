@@ -280,6 +280,57 @@ test.describe('editing', () => {
     await expect(page.getByRole('heading', { name: 'Our title' })).toBeVisible()
   })
 
+  for (const status of [200, 500, 409]) {
+    test(`nothing can be typed while it is saved: ${status}`, async ({ page }) => {
+      const { tables } = await open(page, `/items/${ITEM}09/edit`)
+      const form = sheet(page, 'Edit Event')
+      const title = form.getByLabel('Title')
+      await title.fill('First')
+      if (status !== 200) {
+        await failSaving(page, status, { code: status === 409 ? 'PT409' : 'XX000', message: 'no' })
+      }
+      let release: () => void = () => undefined
+      const isReleased = new Promise<void>((resolve) => (release = resolve))
+      await page.route(`${SUPABASE_URL}/rest/v1/rpc/save_item`, async (route) => {
+        if (route.request().method() !== 'OPTIONS') await isReleased
+        await route.fallback()
+      })
+      const isSent = page.waitForRequest(
+        (request) => request.url().endsWith('/save_item') && request.method() === 'POST',
+      )
+      await title.focus()
+      await form.getByRole('button', { name: 'Done' }).click()
+      await isSent
+      await page.keyboard.type(' and more')
+      for (const place of [title, form.getByLabel('Notes'), form.getByRole('switch').first()]) {
+        await place.click({ force: true })
+        await expect(place).not.toBeFocused()
+      }
+      await page.keyboard.type(' and more')
+      await expect(title).toHaveValue('First')
+      await expect(form.getByRole('switch', { name: 'All-day' })).not.toBeChecked()
+
+      // Leaving it still asks.
+      await form.getByRole('button', { name: 'Cancel' }).click()
+      await question(page).getByRole('button', { name: 'Keep Editing' }).click()
+      release()
+      if (status === 200) {
+        await expect(form).toHaveCount(0)
+        expect(tables.items.find(({ id }) => id === `${ITEM}09`)).toMatchObject({ title: 'First' })
+        return
+      }
+      await expect(form.getByRole('alert')).not.toBeEmpty()
+      await expect(title).toHaveValue('First')
+      await title.tap()
+      await expect(title).toBeFocused()
+      await title.press('End')
+      await page.keyboard.type(' and more')
+      await expect(title).toHaveValue('First and more')
+      await form.getByRole('switch', { name: 'All-day' }).click()
+      await expect(form.getByRole('switch', { name: 'All-day' })).toBeChecked()
+    })
+  }
+
   test('all-day on and off again keeps every alert', async ({ page }) => {
     const { tables } = await open(page)
     const minutes = [45, 120, 2160]
@@ -310,6 +361,8 @@ test.describe('editing', () => {
     await expect(form).toHaveCount(0)
     expect(getAlerts()).toEqual(['relative 120', 'relative 2160', 'relative 45'])
 
+    // Done and Edit are at the same place. The second tap of a double tap does nothing there.
+    await expect(page.locator('[data-ghost]')).toHaveCount(0)
     // Saved as all-day, they are converted instead of dropped.
     await page.getByRole('link', { name: 'Edit', exact: true }).click()
     await allDay.click()

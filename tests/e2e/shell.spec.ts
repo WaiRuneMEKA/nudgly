@@ -52,6 +52,7 @@ for (const [colorScheme, phoneBg, macBg] of [
 const PATHS = [
   '/',
   '/day/2026-12-29',
+  '/week/2026-12-29',
   '/year/2026',
   '/tasks',
   '/new',
@@ -106,6 +107,10 @@ test('no horizontal overflow', async ({ page }) => {
       // meant to be swiped sideways: what holds them must fit, and so must the content of each one.
       const overflowing = await page.evaluate(() => {
         const swiped = '.snap-x, .snap-x > *'
+        // On a Mac, an event over several days starts in the cell of its first day and reaches over the
+        // next ones. The calendar around the cells must still fit, and so must the event itself.
+        const day = '[data-layout="mac"] [role="cell"][data-date]'
+        const crossed = `${day}, ${day} > :has(> [role="list"]), ${day} [role="list"]`
         const isCutOffText = (e: Element) => {
           const { overflowX, whiteSpace } = getComputedStyle(e)
           return overflowX === 'hidden' && whiteSpace === 'nowrap'
@@ -118,6 +123,7 @@ test('no horizontal overflow', async ({ page }) => {
             (e) =>
               (e.scrollWidth > Math.ceil(e.getBoundingClientRect().width) + 1 &&
                 !e.matches(swiped) &&
+                !e.matches(crossed) &&
                 !isCutOffText(e)) ||
               (e.getBoundingClientRect().right > window.innerWidth + 0.5 &&
                 !e.parentElement?.closest('.snap-x')),

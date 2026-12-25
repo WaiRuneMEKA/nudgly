@@ -72,12 +72,15 @@ test.describe('service worker', () => {
   let server: Server
   let origin: string
   let version: number
+  /** As after an update, which has other files */
+  let isGridGone: boolean
 
   // Serves the production build with a service worker that can change between requests.
   test.beforeEach(async ({ context }) => {
     // Expired, the hardest case offline: the app must open although nothing can renew the session.
     await startSignedIn(context, { expiresAt: 1 })
     version = 1
+    isGridGone = false
     const worker = await readFile('dist/sw.js', 'utf8')
     server = createServer((request, response) => {
       const { pathname } = new URL(request.url ?? '/', 'http://localhost')
@@ -89,6 +92,12 @@ test.describe('service worker', () => {
         return
       }
       const file = join('dist', pathname)
+      // Like the real host, which has no page for a file that is gone.
+      if (isGridGone && pathname.includes('/EventGrid-')) {
+        response.statusCode = 404
+        response.end()
+        return
+      }
       const path = pathname !== '/' && existsSync(file) ? file : 'dist/index.html'
       response.setHeader('content-type', TYPES[extname(path)] ?? 'application/octet-stream')
       createReadStream(path).pipe(response)
@@ -138,6 +147,99 @@ test.describe('service worker', () => {
     await expect(page.goto(`${origin}/api/keepalive`)).rejects.toThrow()
   })
 
+  const getGridFiles = (page: Page) =>
+    page.evaluate(async () => {
+      const [name = ''] = await caches.keys()
+      const requests = await (await caches.open(name)).keys()
+      return requests.map(({ url }) => url).filter((url) => url.includes('/EventGrid-'))
+    })
+
+  test('on a Mac the calendar opens offline, also after an update', async ({ page }) => {
+    await page.goto(`${origin}/month/2026-12-23`)
+    await waitForServiceWorker(page)
+    await expect.poll(async () => (await getGridFiles(page)).length).toBe(2)
+
+    version = 2
+    await returnToForeground(page)
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(page.getByText('Update Available')).toBeHidden()
+    await expect.poll(async () => (await getGridFiles(page)).length).toBe(2)
+
+    await stopServer()
+    await page.goto(`${origin}/week/2026-12-23`)
+    await expect(page.getByRole('main').locator('[data-date="2026-12-23"]').first()).toBeVisible()
+  })
+
+  test('without its files, the calendar offers the update that waits', async ({ page }) => {
+    // A narrow window does not load them.
+    const size = page.viewportSize()
+    await page.setViewportSize({ width: 402, height: 874 })
+    await page.goto(origin)
+    await waitForServiceWorker(page)
+    isGridGone = true
+    version = 2
+    if (size) await page.setViewportSize(size)
+    await page.goto(`${origin}/month/2026-12-23`)
+    await expect(page.getByText('The calendar could not be loaded.')).toBeVisible()
+    await returnToForeground(page)
+    await page.getByRole('button', { name: 'Later' }).click()
+    await expect(page.getByText('Update Available')).toBeHidden()
+    isGridGone = false
+    await page.getByRole('button', { name: 'Update', exact: true }).click()
+    await expect(page.getByRole('main').locator('[data-date="2026-12-23"]').first()).toBeVisible()
+    await expect(page.getByText('The calendar could not be loaded.')).toBeHidden()
+  })
+
+  test('Update works again after the page was kept because of changes', async ({ page }) => {
+    await page.goto(origin)
+    await waitForServiceWorker(page)
+    version = 2
+    await returnToForeground(page)
+    const update = page.getByRole('button', { name: 'Update', exact: true })
+    await expect(update).toBeVisible()
+    await markPage(page)
+    // As a form with changes does
+    await page.evaluate(() => {
+      window.addEventListener('beforeunload', (event) => {
+        event.preventDefault()
+      })
+    })
+    for (const isKept of [true, true, false]) {
+      const asked = page.waitForEvent('dialog')
+      // Not awaited, because the question can come before the click ends.
+      const click = update.click()
+      const dialog = await asked
+      expect(dialog.type()).toBe('beforeunload')
+      if (isKept) {
+        await dialog.dismiss()
+        await click
+        await expect(page).toHaveTitle('not reloaded')
+      } else {
+        await dialog.accept()
+        await click.catch(() => undefined)
+      }
+    }
+    await expect(page).not.toHaveTitle('not reloaded')
+  })
+
+  test.describe('on an iPhone', () => {
+    test.use({ viewport: { width: 402, height: 874 }, hasTouch: true })
+
+    test('the calendar of the Mac is never loaded', async ({ page, context }) => {
+      const loaded: string[] = []
+      context.on('request', (request) => loaded.push(request.url()))
+      server.on('request', ({ url }) => loaded.push(url ?? ''))
+      await page.goto(origin)
+      await waitForServiceWorker(page)
+      // By then, the other pages were loaded for later.
+      await page.goto(`${origin}/calendars`)
+      await expect(page.getByRole('heading', { name: 'Calendars', level: 1 })).toBeVisible()
+      expect(loaded.some((url) => url.includes('/index-'))).toBe(true)
+      expect(loaded.filter((url) => url.includes('/EventGrid-'))).toEqual([])
+      expect(await getGridFiles(page)).toEqual([])
+    })
+  })
+
   test('a full page load of /tasks opens Tasks, like a tapped notification on iOS', async ({
     page,
   }) => {
@@ -161,7 +263,7 @@ test.describe('service worker', () => {
     await markPage(first)
     await markPage(second)
     await expect(first.getByText('Update Available')).toBeHidden()
-    const status = first.getByRole('status', { includeHidden: true })
+    const status = first.locator('section').getByRole('status', { includeHidden: true })
     await expect(status).toBeAttached()
     expect(await status.evaluate((e) => e.closest('section')?.offsetHeight)).toBe(0)
 

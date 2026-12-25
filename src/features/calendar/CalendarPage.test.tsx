@@ -1,9 +1,12 @@
+import { createClient } from '@supabase/supabase-js'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { MAC_LAYOUT_QUERY } from '../../app/useLayout'
 import { CalendarDataContext, type CalendarData } from '../../data/calendarData'
+import { AppClientContext } from '../../data/client'
 import { stubMatchMedia } from '../../test/matchMedia'
 import { CalendarPage } from './CalendarPage'
 
@@ -11,10 +14,13 @@ const WIDE_QUERY = '(min-width: 1024px)'
 
 const DATA: CalendarData = {
   items: [],
+  categories: [],
   isReady: true,
   loadFailed: false,
   retryLoading: () => undefined,
   setCompleted: () => undefined,
+  setCategoryVisible: () => undefined,
+  moveItem: () => Promise.resolve(),
 }
 
 beforeEach(() => {
@@ -33,12 +39,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+// Nothing is sent.
+const CLIENT = createClient('https://supabase.test', 'key')
+
 function renderPage() {
   render(
     <MemoryRouter>
-      <CalendarDataContext value={DATA}>
-        <CalendarPage view="month" />
-      </CalendarDataContext>
+      <QueryClientProvider client={new QueryClient()}>
+        <AppClientContext value={CLIENT}>
+          <CalendarDataContext value={DATA}>
+            <CalendarPage view="month" />
+          </CalendarDataContext>
+        </AppClientContext>
+      </QueryClientProvider>
     </MemoryRouter>,
   )
 }

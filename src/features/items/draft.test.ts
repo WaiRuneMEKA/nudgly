@@ -7,6 +7,7 @@ import {
   readDraft,
   describeKeptTexts,
   getTypedTexts,
+  isSameApartFromTitle,
   toFields,
 } from './draft'
 
@@ -163,4 +164,40 @@ test('the limits are those of the database', () => {
   expect(isValid({ ...draft, url: 'javascript:alert(1)' })).toBe(false)
   expect(isValid({ ...draft, url: 'example.com' })).toBe(true)
   expect(isValid({ ...draft, schedule: { ...draft.schedule, endTime: '01:00' } })).toBe(false)
+})
+
+test('times that were chosen in the calendar', () => {
+  const day = '2026-12-29'
+  const timed = createDraft(EVENTS, day, CONTEXT, {
+    date: day,
+    allDay: false,
+    time: '22:30',
+    end: { date: '2026-12-30', time: '00:15' },
+  })
+  expect(toFields(timed, TIMEZONE)).toMatchObject({
+    start_at: '2026-12-29T15:30:00.000Z',
+    end_at: '2026-12-29T17:15:00.000Z',
+  })
+  const allDay = createDraft(EVENTS, day, CONTEXT, {
+    date: day,
+    allDay: true,
+    time: null,
+    end: null,
+  })
+  expect(toFields(allDay, TIMEZONE)).toMatchObject({
+    all_day: true,
+    start_date: day,
+    end_date: day,
+    reminders: [{ type: 'all_day' }],
+  })
+})
+
+test('a new item without a title is empty when nothing else was filled in', () => {
+  const draft = createDraft(EVENTS, '2026-12-23', CONTEXT, null, 'New Event')
+  expect(draft.title).toBe('New Event')
+  expect(isSameApartFromTitle(draft, { ...draft, title: '' })).toBe(true)
+  expect(isSameApartFromTitle(draft, { ...draft, notes: 'Milk' })).toBe(false)
+  expect(isSameApartFromTitle(draft, { ...draft, alerts: [] })).toBe(false)
+  const schedule = { ...draft.schedule, endTime: '18:00' }
+  expect(isSameApartFromTitle(draft, { ...draft, schedule })).toBe(false)
 })

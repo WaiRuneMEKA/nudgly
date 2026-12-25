@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { getDateLines } from './dateLines'
+import { getDateLines, getRepeatValue, getScheduleLine } from './dateLines'
 import { getOccurrencesByDate, getUndatedOccurrence } from './recurrence'
 
 const ZONE = 'Asia/Bangkok'
@@ -78,4 +78,37 @@ test('a task without a date', () => {
   const occurrence = getUndatedOccurrence(item, [])
   if (!occurrence) throw new Error('No occurrence')
   expect(getDateLines(item, occurrence, ZONE)).toEqual(['No date'])
+})
+
+const SCHEDULE = {
+  kind: 'event' as 'event' | 'task',
+  hasDate: true,
+  allDay: false,
+  startDate: '2026-12-26',
+  startTime: '10:00',
+  endDate: '2026-12-26',
+  endTime: '11:00',
+}
+
+test.each([
+  [{}, 'Dec 26, 2026', '10:00 – 11:00'],
+  [{ endDate: '2026-12-27', endTime: '00:00' }, 'Dec 26, 2026', '10:00 – 00:00'],
+  [{ endDate: '2026-12-27' }, 'Dec 26, 2026 10:00 – Dec 27, 2026 11:00', ''],
+  [{ allDay: true }, 'Dec 26, 2026', 'All day'],
+  [{ allDay: true, endDate: '2026-12-28' }, 'Dec 26, 2026 – Dec 28, 2026', 'All day'],
+  [{ kind: 'task' as const }, 'Due Dec 26, 2026', '10:00'],
+  [{ kind: 'task' as const, allDay: true }, 'Due Dec 26, 2026', ''],
+  [{ kind: 'task' as const, hasDate: false }, 'No date', ''],
+])('one line for %j', (change, date, time) => {
+  expect(getScheduleLine({ ...SCHEDULE, ...change })).toEqual({ date, time })
+})
+
+test('the long line has the weekday', () => {
+  expect(getScheduleLine(SCHEDULE, true).date).toBe('Saturday, December 26, 2026')
+})
+
+test('the value of Repeat', () => {
+  expect(getRepeatValue(null)).toBe('Never')
+  expect(getRepeatValue('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toBe('Every 2 weeks')
+  expect(getRepeatValue('FREQ=DAILY;UNTIL=20261231')).toBe('Every day until Thu, Dec 31, 2026')
 })

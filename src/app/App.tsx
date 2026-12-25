@@ -5,6 +5,7 @@ import { CalendarDataProvider } from '../data/CalendarDataProvider'
 import { LoginPage } from '../features/auth/LoginPage'
 import type { AppUpdater } from '../lib/appUpdater'
 import type { NotificationClicks } from '../lib/notificationClicks'
+import { UpdaterContext } from '../lib/updaterContext'
 import type { Backend } from './backend'
 import { ConfigurationPage } from './ConfigurationPage'
 import { LayerStack } from './LayerStack'
@@ -54,7 +55,9 @@ export function App({ backend, updater, notificationClicks }: AppProps) {
         {'problems' in backend ? (
           <ConfigurationPage problems={backend.problems} />
         ) : (
-          <Pages backend={backend} />
+          <UpdaterContext value={updater}>
+            <Pages backend={backend} />
+          </UpdaterContext>
         )}
       </div>
       {updater && <UpdateBar updater={updater} />}

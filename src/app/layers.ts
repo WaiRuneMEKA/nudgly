@@ -1,6 +1,7 @@
 import { createContext, useContext, type RefObject } from 'react'
 import { matchPath, useLocation, useNavigate, type Location } from 'react-router'
 import { announceTraversal } from '../lib/browserTransition'
+import type { Layout } from './useLayout'
 
 /**
  * Details, search and sheets open on top of the page that they come from, which stays as it is below
@@ -12,19 +13,30 @@ interface LayerState {
   steps: number
 }
 
-export interface Layer {
+interface OpenPage {
   location: Location
-  /** A sheet leaves the page below visible at the top. */
-  kind: 'page' | 'sheet'
+  /** A sheet leaves the page below visible at the top. On a Mac, an item lies beside the calendar. */
+  kind: 'page' | 'sheet' | 'popover'
+}
+
+export interface Layer extends OpenPage {
+  /** Stays the same when the window changes between the two layouts, so that typed text does too. */
+  key: string
 }
 
 const SHEETS = ['/new', '/items/:id/edit', '/calendars/*', '/settings']
 
-const getKind = ({ pathname }: Location): Layer['kind'] =>
-  SHEETS.some((path) => matchPath(path, pathname)) ? 'sheet' : 'page'
+const ITEMS = ['/new', '/items/:id', '/items/:id/edit']
+const CALENDARS = ['/', '/month/:date', '/week/:date', '/day/:date', '/year/:year']
+
+const matches = (paths: string[], { pathname }: Location) =>
+  paths.some((path) => matchPath(path, pathname))
+
+const getKind = (location: Location): 'page' | 'sheet' =>
+  matches(SHEETS, location) ? 'sheet' : 'page'
 
 /** The calendar stays visible until there is something to search for. */
-export const isSearch = ({ location }: Layer) => location.pathname === '/search'
+export const isSearch = ({ location }: OpenPage) => location.pathname === '/search'
 
 function getState({ state }: Location): LayerState | null {
   const value: unknown = state
@@ -33,6 +45,9 @@ function getState({ state }: Location): LayerState | null {
     ? (value as LayerState)
     : null
 }
+
+/** Of every location that is not in the history */
+export const KEY_BELOW = 'below'
 
 /** What lies below a page that was opened by its address, or null for one that stands alone. */
 function getDefaultBelow(location: Location): Location | null {
@@ -44,15 +59,37 @@ function getDefaultBelow(location: Location): Location | null {
     search: id === undefined ? '' : location.search,
     hash: '',
     state: null,
-    key: 'below',
+    key: KEY_BELOW,
   }
 }
 
-/** Everything that is open, the page at the bottom first. */
-export function getLayers(location: Location): Layer[] {
+function getOpenPages(location: Location): OpenPage[] {
   const below = getState(location)?.below ?? getDefaultBelow(location)
-  const layer: Layer = { location, kind: getKind(location) }
-  return below ? [...getLayers(below), layer] : [layer]
+  const page: OpenPage = { location, kind: getKind(location) }
+  return below ? [...getOpenPages(below), page] : [page]
+}
+
+/** Below an item that was opened by its address on a Mac */
+const CALENDAR: Location = { pathname: '/', search: '', hash: '', state: null, key: KEY_BELOW }
+
+/**
+ * Everything that is open, the page at the bottom first. On a Mac, an item shows beside its place in
+ * the calendar, and the details that a phone has below the form are the same thing.
+ */
+export function getLayers(location: Location, layout: Layout): Layer[] {
+  const layers = getOpenPages(location).map((page, index): Layer => ({ ...page, key: String(index) }))
+  if (layout === 'phone') return layers
+  const top = layers.at(-1)
+  const shown = layers
+    .filter((layer) => layer === top || !matches(ITEMS, layer.location))
+    .map((layer): Layer => (matches(ITEMS, layer.location) ? { ...layer, kind: 'popover' } : layer))
+  if (shown[0]?.kind === 'popover') {
+    shown.unshift({ location: CALENDAR, kind: 'page', key: 'calendar' })
+  }
+  // The calendar stays as it is when an item that was opened by its address closes.
+  return shown.map((layer, index) =>
+    index === 0 && matches(CALENDARS, layer.location) ? { ...layer, key: 'calendar' } : layer,
+  )
 }
 
 /** What a page with unsaved changes does when its sheet is pulled down. */
@@ -80,11 +117,34 @@ export const LayerContext = createContext<LayerControl>({
 
 export const useLayer = () => useContext(LayerContext)
 
+/** The steps back from an item to the calendar on a Mac, or null when it was opened by its address. */
+export function countStepsToCalendar(location: Location): number | null {
+  let steps = 0
+  let page = location
+  while (matches(ITEMS, page) || page.pathname === '/search') {
+    const state = getState(page)
+    if (!state) return null
+    steps += state.steps
+    page = state.below
+  }
+  return steps
+}
+
 /** Goes to what is below a layer. */
-export function useLeave(): () => void {
+export function useLeave(layout: Layout): () => void {
   const navigate = useNavigate()
   const location = useLocation()
   return () => {
+    if (layout === 'mac' && matches(ITEMS, location)) {
+      const steps = countStepsToCalendar(location)
+      if (steps === null) {
+        void navigate('/', { replace: true, state: null })
+      } else {
+        announceTraversal()
+        void navigate(-steps)
+      }
+      return
+    }
     const state = getState(location)
     if (state) {
       announceTraversal()

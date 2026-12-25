@@ -164,7 +164,7 @@ const refresh = ({ client }: MutationFunctionContext) =>
 /** The mutations below return the changed items, the one that was edited first. */
 type ChangedItems = Item[]
 
-const isOlder = (a: Item, b: Item) =>
+export const isOlder = (a: Item, b: Item) =>
   a.rev < b.rev || (a.rev === b.rev && Date.parse(a.updated_at) < Date.parse(b.updated_at))
 
 /**

@@ -33,6 +33,12 @@
   --color-task-dot: var(--task-dot);
   --color-mac-weekday: var(--mac-weekday);
   --color-mac-weekend: var(--mac-weekend);
+  --color-mac-weekend-tint: var(--mac-weekend-tint);
+  --color-mac-line: var(--mac-line);
+  --color-mac-line-strong: var(--mac-line-strong);
+  --color-mac-panel: var(--mac-panel);
+  --color-mac-popover: var(--mac-popover);
+  --color-mac-field: var(--mac-field);
 
   --font-sans: var(--font-system);
 

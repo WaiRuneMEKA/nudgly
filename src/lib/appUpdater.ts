@@ -10,6 +10,8 @@ export interface AppUpdater {
   start: () => Promise<void>
   subscribe: (listener: () => void) => () => void
   isUpdateReady: () => boolean
+  /** Also after dismiss(): whether only an update leads to files that are still there. */
+  isUpdatePending: () => boolean
   /** Activate the new version and reload this tab. */
   applyUpdate: () => void
   /**
@@ -39,7 +41,8 @@ export function createAppUpdater({ container, scriptUrl, reload }: Options): App
   // Stays true until this tab reloads: from then on a new worker is either waiting or, if another
   // tab accepted the update, already in charge.
   let updatePending = false
-  let updateRequested = false
+  // Between Update in this tab and the reload
+  let isActivating = false
   let dismissedAt = 0
 
   function setUpdateReady(value: boolean) {
@@ -101,7 +104,7 @@ export function createAppUpdater({ container, scriptUrl, reload }: Options): App
     // Fires in this tab when another tab accepted the update. The files of the old version are
     // gone from the cache by then, so offer a reload but leave the decision to the user.
     container.addEventListener('controllerchange', () => {
-      if (!updateRequested) announceUpdate()
+      if (!isActivating) announceUpdate()
     })
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return
@@ -117,19 +120,24 @@ export function createAppUpdater({ container, scriptUrl, reload }: Options): App
   }
 
   function applyUpdate() {
-    if (updateRequested) return
-    updateRequested = true
-
+    if (isActivating) return
     const waiting = registration?.waiting
     if (!waiting) {
-      // Another tab already activated the new version.
+      // Active already: another tab did it, or this one did and the user kept the page, which asks
+      // before it closes with changes.
       reload()
       return
     }
-    waiting.addEventListener('statechange', () => {
+    isActivating = true
+    const handleChange = () => {
       // "redundant" means an even newer version replaced it. Reloading is still what was asked for.
-      if (waiting.state === 'activated' || waiting.state === 'redundant') reload()
-    })
+      if (waiting.state !== 'activated' && waiting.state !== 'redundant') return
+      // Once only. When the user keeps the page, it reloads after another press and not before.
+      waiting.removeEventListener('statechange', handleChange)
+      isActivating = false
+      reload()
+    }
+    waiting.addEventListener('statechange', handleChange)
     waiting.postMessage({ type: 'SKIP_WAITING' })
   }
 
@@ -142,6 +150,7 @@ export function createAppUpdater({ container, scriptUrl, reload }: Options): App
       }
     },
     isUpdateReady: () => updateReady,
+    isUpdatePending: () => updatePending,
     applyUpdate,
     dismiss() {
       dismissedAt = Date.now()

@@ -1,49 +1,32 @@
-import { useMutation } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { getAlertLabel, getAlertTitle, sortAlerts } from '../../../shared/alertChoices'
 import { getFirstEntry } from '../../../shared/calendarDays'
 import { getDateLines } from '../../../shared/dateLines'
 import { getDayLabel, getMonthLabel } from '../../../shared/dateNames'
-import { getLocalDate, isLocalDate } from '../../../shared/localTime'
-import {
-  getOccurrencesByDate,
-  getUndatedOccurrence,
-  type DatedOccurrence,
-  type Occurrence,
-} from '../../../shared/recurrence'
+import { getLocalDate } from '../../../shared/localTime'
+import type { Occurrence } from '../../../shared/recurrence'
 import { toWebUrl } from '../../../shared/webUrl'
 import { useBelow, useLayer } from '../../app/layers'
+import { useLayout } from '../../app/useLayout'
 import { ActionSheet } from '../../components/ActionSheet'
 import { LayerLink } from '../../components/LayerLink'
 import { LoadingText } from '../../components/LoadingText'
 import { NoticeBar } from '../../components/NoticeBar'
-import { useAppClient } from '../../data/client'
-import { ConflictError, NotFoundError } from '../../data/errors'
-import { setItemDeletedMutation, type ItemWithDetails } from '../../data/items'
+import type { ItemWithDetails } from '../../data/items'
 import { useCalendarSource } from '../../data/useCalendarSource'
+import { useDeleteItem } from '../../data/useDeleteItem'
 import { getVisibleItem, type VisibleItem } from '../../data/visibleItems'
-import { useNotices } from '../../lib/notices'
 import { getDeviceTimezone } from '../../lib/timezone'
 import { useToday } from '../../lib/useToday'
 import { getMonthPath } from '../calendar/paths'
 import { CompletionButton } from '../calendar/phone/CompletionButton'
 import { CalendarDot } from './CalendarDot'
 import { DayPreview } from './DayPreview'
+import { ItemEditor } from './ItemEditor'
+import { findOccurrence, isDated } from './occurrence'
 import { PRIORITIES } from './priorities'
-
-/** Without a key, a series is opened at its first occurrence. */
-function findOccurrence(item: ItemWithDetails, key: string | null): Occurrence | undefined {
-  const undated = getUndatedOccurrence(item, item.states)
-  if (undated) return undated
-  const isDate = item.rrule !== null && key !== null && isLocalDate(key)
-  if (isDate) return getOccurrencesByDate(item, item.states, key, key)[0]
-  const first = item.start_date ?? getLocalDate(new Date(item.start_at ?? 0), item.timezone)
-  return getOccurrencesByDate(item, item.states, first, first)[0]
-}
-
-const isDated = (occurrence: Occurrence): occurrence is DatedOccurrence => occurrence.time !== null
 
 function ValueRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -147,16 +130,15 @@ function Details({
 
 const BACK = 'press -ml-0.5 flex h-11 items-center pr-3 text-accent'
 
-/** Everything about one item, or about one occurrence of a series. */
-export function ItemDetailsPage() {
+/** Everything about one item, or about one occurrence of a series, as a page of a phone. */
+function ItemDetails() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const { close } = useLayer()
   const below = useBelow()
-  const notices = useNotices()
   const today = getLocalDate(useToday(), getDeviceTimezone())
   const { items, categories, isLoading, retry } = useCalendarSource()
-  const { mutateAsync: setDeleted } = useMutation(setItemDeletedMutation(useAppClient()))
+  const sendDelete = useDeleteItem()
   const [isAsking, setIsAsking] = useState(false)
   /** Stays on the screen until the page is gone. */
   const [deleting, setDeleting] = useState<ItemWithDetails | null>(null)
@@ -190,33 +172,9 @@ export function ItemDetailsPage() {
   async function deleteItem(target: ItemWithDetails) {
     setIsAsking(false)
     setDeleting(target)
-    try {
-      const deleted = await setDeleted({ item: target, deleted: true })
-      const undo = async () => {
-        try {
-          await setDeleted({ item: deleted, deleted: false })
-        } catch {
-          notices.show({
-            text: `The ${target.kind} could not be restored.`,
-            action: { label: 'Retry', onPress: () => void undo() },
-          })
-        }
-      }
-      notices.show({
-        text: 'Deleted',
-        action: { label: 'Undo', onPress: () => void undo() },
-        lastsMs: 10_000,
-      })
-      // Something else can be open by now, such as an item from a notification.
-      if (!close()) setDeleting(null)
-    } catch (error) {
-      setDeleting(null)
-      let text = `The ${target.kind} could not be deleted.`
-      if (error instanceof ConflictError) {
-        text = `The ${target.kind} was changed on another device. Look at it before you delete it.`
-      } else if (error instanceof NotFoundError) text = `The ${target.kind} was already deleted.`
-      notices.show({ text, action: { label: 'OK' } })
-    }
+    const isDeleted = await sendDelete(target)
+    // Something else can be open by now, such as an item from a notification.
+    if (!isDeleted || !close()) setDeleting(null)
   }
 
   const canChange = item?.rrule === null
@@ -285,6 +243,26 @@ export function ItemDetailsPage() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** On a Mac, the details can be changed right there. */
+export function ItemDetailsPage() {
+  const { id } = useParams()
+  const layout = useLayout()
+  /** The item that has changes, which stay in the form when the window gets narrow. */
+  const [changedId, setChangedId] = useState<string>()
+  const handleChanged = useCallback(
+    (isChanged: boolean) => {
+      setChangedId(isChanged ? id : undefined)
+    },
+    [id],
+  )
+  if (layout === 'phone' && changedId !== id) return <ItemDetails />
+  return (
+    <div className={`h-full ${layout === 'phone' ? 'bg-bg-grouped pt-safe-top' : ''}`}>
+      <ItemEditor key={id} id={id} onChangedChange={handleChanged} />
     </div>
   )
 }

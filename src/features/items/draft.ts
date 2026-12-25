@@ -1,16 +1,20 @@
 import { z } from 'zod'
 import type { Reminder } from '../../../shared/alerts'
 import {
+  getAlertKey,
   getDefaultAlerts,
   getFittingAlerts,
   sortAlerts,
   uniqueAlerts,
 } from '../../../shared/alertChoices'
 import type { LocalDate } from '../../../shared/localTime'
+import { withTimes, type NewItemTimes } from '../../../shared/newItemTimes'
 import {
   createSchedule,
+  getScheduleType,
   hasValidEnd,
   isInItemRange,
+  isSameSchedule,
   readSchedule,
   toScheduleColumns,
   type Original,
@@ -45,18 +49,26 @@ export function createDraft(
   category: Category | undefined,
   day: LocalDate,
   { now, timezone, allDayAlertTime }: FormContext,
+  /** As chosen in the calendar */
+  times?: NewItemTimes | null,
+  title = '',
 ): ItemDraft {
-  const schedule = createSchedule(category?.kind ?? 'event', day, now, timezone)
+  const next = createSchedule(category?.kind ?? 'event', day, now, timezone)
+  const schedule = times ? withTimes(next, times) : next
   return {
     categoryId: category?.id ?? '',
-    title: '',
+    title,
     location: '',
     course: '',
     priority: 0,
     url: '',
     notes: '',
     schedule,
-    alerts: getDefaultAlerts(category?.default_minutes_before ?? [], 'timed', allDayAlertTime),
+    alerts: getDefaultAlerts(
+      category?.default_minutes_before ?? [],
+      getScheduleType(schedule),
+      allDayAlertTime,
+    ),
   }
 }
 
@@ -116,6 +128,23 @@ export function createDraftSchema(timezone: string, original?: Original) {
       .refine(isInItemRange, { error: 'Choose a date between 1900 and 2199.' }),
     alerts: z.custom<Reminder[]>(),
   }) satisfies z.ZodType<ItemDraft>
+}
+
+/** The name of a new item on a Mac, until it gets one of its own. */
+export const getDefaultTitle = (kind: Schedule['kind']) =>
+  kind === 'task' ? 'New Task' : 'New Event'
+
+/** Whether both mean the same, apart from the title. */
+export function isSameApartFromTitle(a: ItemDraft, b: ItemDraft): boolean {
+  const toKeys = ({ alerts, schedule }: ItemDraft) =>
+    getFittingAlerts(alerts, schedule).map(getAlertKey).sort().join()
+  return (
+    (['categoryId', 'location', 'course', 'priority', 'url', 'notes'] as const).every(
+      (name) => a[name] === b[name],
+    ) &&
+    isSameSchedule(a.schedule, b.schedule) &&
+    toKeys(a) === toKeys(b)
+  )
 }
 
 /**

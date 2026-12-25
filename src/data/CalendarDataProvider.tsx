@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createNotices, NoticesContext, useNotices } from '../lib/notices'
 import type { AppClient } from '../lib/supabase'
 import { CalendarDataContext } from './calendarData'
-import { useCategories } from './categories'
+import { setCategoriesVisibleMutation, useCategories } from './categories'
 import { AppClientContext, useAppClient } from './client'
 import { SAVE_FAILED } from './errors'
+import { useMovedItems, useMoveGuard, useMoveItem } from './itemMoves'
 import { setCompletedMutation, useItems, type Completion } from './items'
 import { bootstrapMutation, settingsQuery } from './settings'
 import { getVisibleItems } from './visibleItems'
@@ -15,7 +16,9 @@ function CalendarLoader({ children }: { children: ReactNode }) {
   const notices = useNotices()
   const settings = useQuery(settingsQuery(client))
   const { categories, query: categoriesQuery } = useCategories(client)
-  const { items, query: itemsQuery } = useItems(client)
+  const { items: savedItems, query: itemsQuery } = useItems(client)
+  const items = useMovedItems(savedItems)
+  useMoveGuard()
 
   const bootstrap = useMutation(bootstrapMutation(client))
   const { mutate: startBootstrap } = bootstrap
@@ -28,6 +31,8 @@ function CalendarLoader({ children }: { children: ReactNode }) {
   }, [isNewUser, startBootstrap])
 
   const completion = useMutation(setCompletedMutation(client))
+  const visibility = useMutation(setCategoriesVisibleMutation(client))
+  const moveItem = useMoveItem(client, settings.data)
 
   const visibleItems = useMemo(
     () => (items && categories ? getVisibleItems(items, categories) : null),
@@ -36,6 +41,7 @@ function CalendarLoader({ children }: { children: ReactNode }) {
   const queries = [settings, categoriesQuery, itemsQuery]
   const value = {
     items: visibleItems ?? [],
+    categories: categories ?? [],
     isReady: visibleItems !== null,
     loadFailed: bootstrap.isError || queries.some((query) => query.isError && !query.isFetching),
     retryLoading: () => {
@@ -48,6 +54,12 @@ function CalendarLoader({ children }: { children: ReactNode }) {
         notices.show(SAVE_FAILED)
       })
     },
+    setCategoryVisible: (id: string, isVisible: boolean) => {
+      visibility.mutateAsync({ ids: [id], isVisible }).catch(() => {
+        notices.show(SAVE_FAILED)
+      })
+    },
+    moveItem,
   }
   return <CalendarDataContext value={value}>{children}</CalendarDataContext>
 }

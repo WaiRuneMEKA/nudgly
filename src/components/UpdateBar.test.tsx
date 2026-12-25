@@ -18,6 +18,7 @@ function fakeUpdater() {
       return () => undefined
     },
     isUpdateReady: () => ready,
+    isUpdatePending: () => false,
     applyUpdate: vi.fn(),
     dismiss: vi.fn(() => {
       set(false)

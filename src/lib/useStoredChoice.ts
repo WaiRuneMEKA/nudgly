@@ -1,11 +1,23 @@
 import { useState } from 'react'
 
-function read<Choice extends string>(key: string, choices: readonly Choice[], fallback: Choice) {
+export function readChoice<Choice extends string>(
+  key: string,
+  choices: readonly Choice[],
+  fallback: Choice,
+): Choice {
   try {
     const stored = localStorage.getItem(key)
     return choices.find((choice) => choice === stored) ?? fallback
   } catch {
     return fallback
+  }
+}
+
+export function storeChoice(key: string, choice: string) {
+  try {
+    localStorage.setItem(key, choice)
+  } catch {
+    // The storage is full or blocked. The choice then lasts until the page closes.
   }
 }
 
@@ -15,14 +27,10 @@ export function useStoredChoice<Choice extends string>(
   choices: readonly Choice[],
   fallback: Choice,
 ): [Choice, (choice: Choice) => void] {
-  const [choice, setChoice] = useState(() => read(key, choices, fallback))
+  const [choice, setChoice] = useState(() => readChoice(key, choices, fallback))
   const choose = (next: Choice) => {
     setChoice(next)
-    try {
-      localStorage.setItem(key, next)
-    } catch {
-      // The storage is full or blocked. The choice then lasts until the page closes.
-    }
+    storeChoice(key, next)
   }
   return [choice, choose]
 }

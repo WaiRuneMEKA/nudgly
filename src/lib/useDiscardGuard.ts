@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router'
 import { useLayer } from '../app/layers'
 
-interface Guard {
+export interface Guard {
   /** Whether to ask if the changes can be thrown away. */
   isAsking: boolean
+  /** Something else than the form wants to leave it, such as Back. It goes on with discard(). */
+  isBlocked: boolean
   discard: () => void
   keep: () => void
   /** Leaves at once, or asks when there are changes. */
@@ -61,6 +63,7 @@ export function useDiscardGuard(isDirty: boolean, onLeave: () => void): Guard {
   }
   return {
     isAsking: isAsking || blocker.state === 'blocked',
+    isBlocked: blocker.state === 'blocked',
     discard() {
       if (blocker.state === 'blocked') {
         blocker.proceed()

@@ -48,6 +48,16 @@
   /* Mac calendar columns */
   --mac-weekday: #ffffff;
   --mac-weekend: #f5f5f5;
+  /* The same over the lines of the hours */
+  --mac-weekend-tint: rgb(0 0 0 / 0.04);
+  /* Between days and hours, and the stronger one below the head of the calendar */
+  --mac-line: #e2e2e4;
+  --mac-line-strong: #cfcfd2;
+  /* The sidebar and the panel beside a day */
+  --mac-panel: #ededf0;
+  /* An item beside its place in the calendar, and its fields */
+  --mac-popover: #ececee;
+  --mac-field: rgb(255 255 255 / 0.75);
 
   --font-system:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
@@ -98,5 +108,11 @@
 
     --mac-weekday: #232323;
     --mac-weekend: #2c2c2c;
+    --mac-weekend-tint: rgb(255 255 255 / 0.041);
+    --mac-line: #3a3a3c;
+    --mac-line-strong: #48484a;
+    --mac-panel: #2f2f31;
+    --mac-popover: #1f1f20;
+    --mac-field: rgb(255 255 255 / 0.06);
   }
 }

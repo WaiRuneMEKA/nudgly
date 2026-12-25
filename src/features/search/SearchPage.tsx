@@ -6,6 +6,7 @@ import { searchItems, type SearchDay } from '../../../shared/search'
 import { useLayer } from '../../app/layers'
 import { useCalendarData } from '../../data/calendarData'
 import type { VisibleItem } from '../../data/visibleItems'
+import { isComposing } from '../../lib/composition'
 import { getDeviceTimezone } from '../../lib/timezone'
 import { useToday } from '../../lib/useToday'
 import { ItemRow, UndatedRow } from '../calendar/phone/ItemRow'
@@ -92,7 +93,7 @@ export function SearchPage() {
                 setLimit(DAYS_PER_PART)
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && isTop) close()
+                if (event.key === 'Escape' && isTop && !isComposing(event.nativeEvent)) close()
               }}
               className="relative h-11 w-full appearance-none bg-transparent pr-11 pl-[31px] outline-none placeholder:text-label-2 [&::-webkit-search-cancel-button]:hidden"
             />

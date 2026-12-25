@@ -92,9 +92,11 @@ test('announces a version that was already waiting at launch', async () => {
 
 test('Later hides the prompt without activating or reloading, until the next version', async () => {
   const { updater, registration, reload } = await setup()
+  expect(updater.isUpdatePending()).toBe(false)
   const worker = registration.install()
   updater.dismiss()
   expect(updater.isUpdateReady()).toBe(false)
+  expect(updater.isUpdatePending()).toBe(true)
   expect(worker.postMessage).not.toHaveBeenCalled()
   expect(reload).not.toHaveBeenCalled()
 
@@ -115,6 +117,32 @@ test('Update activates the waiting version and reloads once it is active', async
   expect(reload).not.toHaveBeenCalled()
   worker.setState('activated')
   expect(reload).toHaveBeenCalledOnce()
+})
+
+test('Update works again when the user has kept the page', async () => {
+  const { updater, registration, container, reload } = await setup()
+  const accept = (worker: FakeWorker) => {
+    updater.applyUpdate()
+    registration.waiting = null
+    worker.setState('activating')
+    container.dispatchEvent(new Event('controllerchange'))
+    worker.setState('activated')
+  }
+  const worker = registration.install()
+  accept(worker)
+  expect(reload).toHaveBeenCalledTimes(1)
+  updater.applyUpdate()
+  expect(reload).toHaveBeenCalledTimes(2)
+
+  // Another tab accepts a newer version. Nobody has pressed Update for that here.
+  updater.dismiss()
+  worker.setState('redundant')
+  container.dispatchEvent(new Event('controllerchange'))
+  expect(reload).toHaveBeenCalledTimes(2)
+  expect(updater.isUpdateReady()).toBe(true)
+
+  accept(registration.install())
+  expect(reload).toHaveBeenCalledTimes(3)
 })
 
 test('an update accepted in another tab only shows the prompt here', async () => {

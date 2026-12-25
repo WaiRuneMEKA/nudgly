@@ -26,6 +26,7 @@ import {
 import { useAppClient } from '../../data/client'
 import { DataError } from '../../data/errors'
 import { useCalendarSource } from '../../data/useCalendarSource'
+import { isComposing } from '../../lib/composition'
 import { useDiscardGuard } from '../../lib/useDiscardGuard'
 import { CALENDAR_COLORS } from './colors'
 
@@ -247,7 +248,7 @@ function Editor({ category, itemCount, sortOrder, allDayAlertTime }: EditorProps
               change({ name: event.target.value })
             }}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
+              if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
               event.preventDefault()
               event.currentTarget.blur()
             }}
