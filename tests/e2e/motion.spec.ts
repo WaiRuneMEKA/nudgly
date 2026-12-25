@@ -4,6 +4,9 @@ import { createSampleData } from './sampleData.ts'
 import { mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
 import { chooseTime, expectTime, getColumn, turnByHand } from './timeWheel.ts'
 
+/** How long a scene of springs lasts, see src/lib/motion.ts */
+const SCENE_MS = 620
+
 test.use({
   viewport: { width: 402, height: 874 },
   hasTouch: true,
@@ -508,7 +511,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
 test('an item loses its color when its page closes while another still does', async ({ page }) => {
   // What closes stays until then.
-  await holdTimers(page, 520)
+  await holdTimers(page, SCENE_MS)
   await open(page, '/day/2026-12-14')
   await timeline(page)
     .getByRole('link', { name: /Chemistry/ })
@@ -516,6 +519,8 @@ test('an item loses its color when its page closes while another still does', as
   await expect(page.locator('[data-opened]')).toHaveCount(1)
   await link(page, 'Edit').click()
   await expect(sheet(page, 'Edit Event')).toBeVisible()
+  // A click on something that still moves can miss it.
+  await expect(sheet(page, 'Edit Event')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('[data-layer]:not([data-ghost])')).toHaveCount(2)
   await expect(page.locator('[data-layer][data-ghost]')).toHaveCount(1)
@@ -532,7 +537,7 @@ test('only the swipe itself has no motion of ours', async ({ page }) => {
     // As Safari says after a swipe from the edge
     Object.defineProperty(PopStateEvent.prototype, 'hasUAVisualTransition', { get: () => true })
   })
-  await holdTimers(page, 520)
+  await holdTimers(page, SCENE_MS)
   await open(page, '/month/2026-12-23')
   await link(page, /^Wednesday, December 23/).click()
   await expect(timeline(page)).toBeVisible()
@@ -564,4 +569,62 @@ test('turning the phone during a transition, and loading the page again', async 
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(month(page, 'December 2026')).toBeInViewport()
   await expectRest(page, 1)
+})
+
+/** The share of the pixels that clearly differ between two pictures */
+const compare = (page: Page, pictures: Buffer[]) =>
+  page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (bytes) => {
+          const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
+          const context = new OffscreenCanvas(image.width, image.height).getContext('2d')
+          context?.drawImage(image, 0, 0)
+          return context?.getImageData(0, 0, image.width, image.height).data
+        }),
+      )
+      if (!a || a.length !== b?.length) throw new Error('No pictures of the same size')
+      let count = 0
+      for (let at = 0; at < a.length; at += 4) {
+        if ([0, 1, 2].some((color) => Math.abs((a[at + color] ?? 0) - (b[at + color] ?? 0)) > 60)) {
+          count++
+        }
+      }
+      return count / (a.length / 4)
+    },
+    pictures.map((picture) => [...picture]),
+  )
+
+test('another style of the month starts from what was there, without the new one behind it', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('nudgly-month-view', 'compact')
+  })
+  await holdTimers(page, SCENE_MS)
+  await open(page, '/month/2026-12-23')
+  await expect(link(page, /^Wednesday, December 23, 2026, \d+ items$/)).toBeVisible()
+  // Every scene stays at its first frame.
+  await page.evaluate(() => {
+    Animation.prototype.play = () => undefined
+  })
+  // Below the menu and above the bar
+  const clip = { x: 0, y: 260, width: 402, height: 530 }
+  for (const view of ['Stacked', 'Details', 'List', 'Details', 'Compact']) {
+    const before = await page.screenshot({ clip })
+    await chooseView(page, view)
+    await expect(page.getByRole('button', { name: `View: ${view}` })).toBeVisible()
+    await expect(page.locator('[data-ghost][data-row]')).not.toHaveCount(0)
+    // The picture can be too late for a short animation that starts again.
+    for (const list of await page.locator('[data-ghost][data-part=list]').all()) {
+      await expect(list).toHaveCSS('animation-name', 'none')
+    }
+    await page.waitForTimeout(100)
+    const first = await page.screenshot({ clip })
+    await page.evaluate(() => window.fireHeldTimers())
+    await expect(page.locator('[data-ghost]')).toHaveCount(0)
+    const last = await page.screenshot({ clip })
+    expect(await compare(page, [before, last]), `${view} is different`).toBeGreaterThan(0.01)
+    expect(await compare(page, [before, first]), `the start of ${view}`).toBeLessThan(0.002)
+  }
 })

@@ -7,9 +7,10 @@ export const SPRING_MS = 500
 
 /**
  * That spring as a cubic Bézier curve. Not as linear(), because WebKit runs that on the main thread,
- * where it stops while the app is busy.
+ * where it stops while the app is busy. It does the same with every animation of an element when one of
+ * them has more than two keyframes and a curve that leaves the range from 0 to 1, even by a little.
  */
-export const SPRING_CURVE = [0.23, 0.33, 0.1, 1.034] as const
+export const SPRING_CURVE = [0.28, 0.4, 0.06, 1] as const
 export const SPRING_EASING = `cubic-bezier(${SPRING_CURVE.join(', ')})`
 
 /** How much of the way a spring still has after that time. */

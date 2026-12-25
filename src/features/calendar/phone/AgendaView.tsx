@@ -46,7 +46,7 @@ export function AgendaView({ date, today, timezone, menu }: PhoneViewProps & Wit
   }
 
   const { sections, offsets } = useMemo(() => {
-    const entries = getDayEntries(items, { ...range, timezone })
+    const entries = new Map(getDayEntries(items, { ...range, timezone }))
     // Today is there also without items.
     if (today >= range.from && today <= range.to && !entries.has(today)) entries.set(today, [])
     const sections = [...entries]

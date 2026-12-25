@@ -42,6 +42,7 @@ function MenuPanel(props: ComponentProps<'ul'> & { ref: RefObject<HTMLUListEleme
     if (!ref.current || prefersReducedMotion()) return
     const scene = startScene()
     scene.animate(ref.current, [SMALL, FULL], { duration: 350 })
+    scene.play()
     return scene.finish
   }, [ref])
   return (

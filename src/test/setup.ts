@@ -5,8 +5,9 @@ afterEach(cleanup)
 
 // jsdom has no animations. Without them everything is in its final state at once.
 if (typeof Element !== 'undefined') {
+  const nothing = () => undefined
   Object.assign(Element.prototype, {
-    animate: () => ({ cancel: () => undefined }),
+    animate: () => ({ play: nothing, pause: nothing, cancel: nothing }),
     getAnimations: () => [],
   })
 }

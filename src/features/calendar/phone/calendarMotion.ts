@@ -30,6 +30,7 @@ const PARTS = '[data-part], [data-row], [data-month], [data-small-month]'
 
 interface Page extends CalendarPlace {
   root: HTMLElement
+  screen: DOMRect
   /** Where everything was. A page that has left has no places any more. */
   boxes: Map<HTMLElement, DOMRect>
   restoreScroll: () => void
@@ -53,7 +54,7 @@ function readPage(root: HTMLElement, place: CalendarPlace): Page {
       box.left < screen.right - 1
     if (isOnScreen) boxes.set(element, box)
   }
-  return { ...place, root, boxes, restoreScroll: () => undefined }
+  return { ...place, root, screen, boxes, restoreScroll: () => undefined }
 }
 
 let left: Page | null = null
@@ -83,12 +84,10 @@ const DISAPPEAR: Opacity = [
   [0, 1],
   [1, 0],
 ]
-/** Dots, bars and names change over early, while the weeks still move. */
-const MARKS_APPEAR: Opacity = [
-  [0, 0],
-  [0.45, 1],
-  [1, 1],
-]
+/**
+ * Dots, bars and names change over early, while the weeks still move. Only the old ones fade, on top of
+ * the new ones, because a fade for each day would be a layer for each day.
+ */
 const MARKS_DISAPPEAR: Opacity = [
   [0, 1],
   [0.45, 0],
@@ -105,7 +104,9 @@ class Transition {
   private readonly over: Element
 
   constructor(before: Page, now: Page, under: Element, over: Element) {
-    this.scene = startScene(SCENE)
+    // Before the first change, see startScene.
+    const origins = new Map([under, over].map((host) => [host, host.getBoundingClientRect()]))
+    this.scene = startScene(SCENE, origins)
     this.before = before
     this.now = now
     this.under = under
@@ -350,38 +351,36 @@ function openDay(
 /** Another style of the same month: the rows change their height, and what is in them changes over. */
 function changeRows(transition: Transition) {
   const { before, now, scene } = transition
-  const isRow = '[data-row]'
-  const oldRows = new Map(getParts(before, isRow).map((part) => [part[0].dataset.row, part]))
-  const newRows = getParts(now, isRow).sort(([, a], [, b]) => a.top - b.top)
+  const getRows = (page: Page) =>
+    getParts(page, '[data-row]').sort(([, a], [, b]) => a.top - b.top)
+  const oldRows = getRows(before)
+  const newRows = getRows(now)
+  if (newRows.length === 0) return
+  const oldByName = new Map(oldRows.map((part) => [part[0].dataset.row, part]))
   const shifts = fillShifts(
     newRows.map((part) => {
-      const old = oldRows.get(part[0].dataset.row)
+      const old = oldByName.get(part[0].dataset.row)
       return old && getCenter(before, old) - getCenter(now, part)
     }),
   )
-  if (newRows.length === 0) return
-  const isList = now.style === 'list'
   const byName = new Map<string | undefined, number>()
   for (const [index, part] of newRows.entries()) {
     const shift = shifts[index] ?? 0
     byName.set(part[0].dataset.row, shift)
-    const element = isList ? transition.copy(part) : part[0]
-    transition.move(element, shift, 0)
-    for (const marks of element.querySelectorAll<HTMLElement>('[data-part=marks]')) {
-      if (marks.childElementCount > 0) transition.fade(marks, MARKS_APPEAR)
-    }
+    transition.move(now.style === 'list' ? transition.copy(part) : part[0], shift, 0)
   }
-  // Of the old rows, only the marks are left.
-  for (const [name, part] of oldRows) {
-    const shift = byName.get(name)
-    if (shift === undefined || name?.endsWith('title')) continue
-    const element = transition.ghost(part)
-    for (const other of element.querySelectorAll<HTMLElement>(
-      '[data-part=number], [data-part=line]',
-    )) {
-      scene.setStyle(other, 'visibility', 'hidden')
-    }
-    transition.move(element, 0, -shift)
+  // The old rows cover the new ones, and take their numbers along to the same places. So only what is
+  // in them seems to change, and the two never show at once.
+  const oldShifts = fillShifts(oldRows.map(([element]) => byName.get(element.dataset.row)))
+  const screen = before.screen
+  for (const [index, [row, box]] of oldRows.entries()) {
+    // The name of a month is as wide as a day.
+    const wide = new DOMRect(screen.left, box.top, screen.width, box.height)
+    const element = transition.ghost([row, wide])
+    scene.setStyle(element, 'padding-left', `${box.left - screen.left}px`)
+    scene.setStyle(element, 'padding-right', `${screen.right - box.right}px`)
+    scene.setStyle(element, 'background-color', 'var(--bg)')
+    transition.move(element, 0, -(oldShifts[index] ?? 0))
     transition.fade(element, MARKS_DISAPPEAR)
   }
   const bottom = getBottom(now)

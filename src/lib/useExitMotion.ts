@@ -14,10 +14,11 @@ export function useExitMotion(element: RefObject<HTMLElement | null>, exit: Exit
     return () => {
       const box = removed.getBoundingClientRect()
       const host = getGhostHost(removed)
+      const origin = host?.getBoundingClientRect()
       queueMicrotask(() => {
         // It is still there when React only runs the effect again.
-        if (removed.isConnected || !host?.isConnected || box.height === 0) return
-        const scene = startScene()
+        if (removed.isConnected || !host?.isConnected || !origin || box.height === 0) return
+        const scene = startScene(undefined, new Map([[host, origin]]))
         scene.addGhost(host, removed, box)
         if (prefersReducedMotion()) {
           scene.animate(removed, [{ opacity: 1 }, { opacity: 0 }], FADE)

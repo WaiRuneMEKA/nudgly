@@ -165,3 +165,85 @@ test('a series that changes is calculated again', () => {
   )
   expect(getDays([series], '2026-12-30')).toEqual({ '2026-12-30': ['Class 540-600'] })
 })
+
+describe('the days of a list that is known already', () => {
+  const items = [
+    event('Night', '2026-11-30T16:00:00Z', '2026-11-30T18:30:00Z'),
+    named('Trip', createAllDay('2026-11-28', { kind: 'event', end_date: '2027-01-03' })),
+    named('Holiday', createAllDay('2026-12-25', { kind: 'event' })),
+    event('Camp', '2026-10-20T02:00:00Z', '2027-01-02T05:00:00Z'),
+    event('Class', '2026-09-01T02:00:00Z', '2026-09-01T03:00:00Z', {
+      rrule: 'FREQ=WEEKLY;BYDAY=TU',
+    }),
+    named('Overdue', createItem({ start_at: '2026-10-05T02:00:00Z' })),
+    named('Done', createItem({ start_at: '2026-12-05T02:00:00Z' }), [completed('single')]),
+    named('Undated', createItem({ start_at: null })),
+    named('Deleted', createItem({ start_at: '2026-12-05T02:00:00Z', deleted_at: '2026-12-01' })),
+  ]
+  const MONTHS = [
+    ['2026-09-01', '2026-09-30'],
+    ['2026-10-01', '2026-10-31'],
+    ['2026-11-01', '2026-11-30'],
+    ['2026-12-01', '2026-12-31'],
+    ['2027-01-01', '2027-01-31'],
+  ] as const
+  const TIMEZONES = [BANGKOK, 'America/Los_Angeles', 'Pacific/Kiritimati']
+
+  test('are the same as those of each item alone', () => {
+    for (const timezone of TIMEZONES) {
+      for (const [from, to] of MONTHS) {
+        // A new list for each item, so that nothing is known
+        const alone: Record<string, string[]> = {}
+        for (const item of items) {
+          for (const [date, list] of Object.entries(getDays([item], from, to, timezone))) {
+            ;(alone[date] ??= []).push(...list)
+          }
+        }
+        const together = getDays(items, from, to, timezone)
+        const sort = (days: Record<string, string[]>) =>
+          Object.fromEntries(Object.entries(days).map(([date, list]) => [date, [...list].sort()]))
+        expect(sort(together)).toEqual(sort(alone))
+        expect(getDays(items, from, to, timezone)).toEqual(together)
+        expect(getDays([...items], from, to, timezone)).toEqual(together)
+      }
+    }
+  })
+
+  test('are on both sides of the end of a month', () => {
+    expect(getDays(items, '2026-11-30')['2026-11-30']).toEqual([
+      'Camp all-day',
+      'Trip all-day',
+      'Night 1380-1440',
+    ])
+    expect(getDays(items, '2026-12-01')['2026-12-01']).toEqual([
+      'Camp all-day',
+      'Trip all-day',
+      'Night 0-90',
+      'Class 540-600',
+    ])
+  })
+
+  test('are not calculated twice, but again for another list', () => {
+    const days = { from: '2026-12-01', to: '2026-12-31', timezone: BANGKOK }
+    const first = getDayEntries(items, days)
+    expect(getDayEntries(items, { ...days })).toBe(first)
+    expect(getDayEntries(items, { ...days, timezone: 'UTC' })).not.toBe(first)
+    const changed = items.filter(({ title }) => title !== 'Holiday')
+    expect(getDays(changed, '2026-12-25')['2026-12-25']).toEqual(['Camp all-day', 'Trip all-day'])
+    expect(getDays(items, '2026-12-25')['2026-12-25']).toContain('Holiday all-day')
+  })
+
+  test('are read from the items only once', () => {
+    let reads = 0
+    const item = event('Far', '2020-01-01T02:00:00Z', '2020-01-01T03:00:00Z')
+    const list = Array.from({ length: 10 }, () => ({
+      ...item,
+      get start_at() {
+        reads++
+        return item.start_at
+      },
+    }))
+    for (const [from, to] of MONTHS) getDays(list, from, to)
+    expect(reads).toBe(10)
+  })
+})

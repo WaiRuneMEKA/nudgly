@@ -198,25 +198,37 @@ export interface VisibleDays {
   timezone: string
 }
 
+/** Roughly when an item takes place, in milliseconds. A task without a date never does. */
+export interface Reach {
+  start: number
+  end: number
+}
+
+export function getReach(item: ScheduledItem): Reach {
+  const start = item.start_date ?? item.start_at
+  if (start === null) return { start: Infinity, end: Infinity }
+  const end = item.end_date ?? item.end_at ?? start
+  return { start: Date.parse(start), end: item.rrule === null ? Date.parse(end) : Infinity }
+}
+
 /**
  * Whether an item clearly lies outside these days. Most items do, and calculating with timezones takes
  * much longer than this. No timezone is more than a day away from UTC.
  */
-function isFarAway(item: ScheduledItem, from: LocalDate, to: LocalDate): boolean {
-  const start = item.start_date ?? item.start_at
-  if (start === null) return true
-  if (Date.parse(start) > toLocalMs(to) + 3 * DAY_MS) return true
-  const end = item.end_date ?? item.end_at ?? start
-  return item.rrule === null && Date.parse(end) < toLocalMs(from) - 2 * DAY_MS
+export function createFarCheck({ from, to }: Pick<VisibleDays, 'from' | 'to'>) {
+  const first = toLocalMs(from) - 2 * DAY_MS
+  const last = toLocalMs(to) + 3 * DAY_MS
+  return ({ start, end }: Reach) => start > last || end < first
 }
 
 /** The occurrences that a calendar shows on these days, also when they start before or end after. */
 export function getOccurrences(
   item: ScheduledItem,
   states: readonly OccurrenceState[],
-  { from, to, timezone }: VisibleDays,
+  days: VisibleDays,
 ): DatedOccurrence[] {
-  if (isFarAway(item, from, to)) return []
+  if (createFarCheck(days)(getReach(item))) return []
+  const { from, to, timezone } = days
   if (item.all_day) {
     const extraDays =
       item.start_date === null || item.end_date === null

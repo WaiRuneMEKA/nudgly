@@ -36,6 +36,14 @@ describe('the spring', () => {
   it('does not bounce', () => {
     for (const time of times) expect(solve(SPRING_CURVE, time)).toBeLessThan(1.003)
   })
+
+  it('stays between 0 and 1, or WebKit animates it on the main thread', () => {
+    const [, y1, , y2] = SPRING_CURVE
+    for (const y of [y1, y2]) {
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(1)
+    }
+  })
 })
 
 describe('letting a sheet go', () => {

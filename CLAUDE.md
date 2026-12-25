@@ -97,8 +97,12 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   (`src/lib/motion.ts`). Old content moves as inert `data-ghost` copies that a timer removes. Never wait for
   an animation event, and never block input. E2E selectors must skip `[data-ghost]`.
 - Animate transform and opacity only. The one exception is `Reveal`, which unfolds rows by their height.
-  The spring is in `shared/motionCurves.ts` and in `index.css`, and both must agree. With reduced motion
-  there are only short fades.
+  The spring is in `shared/motionCurves.ts` and in `index.css`, and both must agree. Its y values stay
+  between 0 and 1, or WebKit animates on the main thread. With reduced motion there are only short fades.
+- A scene waits until its first frame is painted and then plays all together, or WebKit skips its fastest
+  part. It cuts off the end too, so movements have a short tail. Call `scene.play()` for what closes or was
+  let go of by a finger. Measure everything before the first change, and animate few elements: each one is
+  a layer.
 - New pages and sheets get their motion from `LayerStack`. For the rest there are `Reveal`, `useExitMotion`,
   `useRowMotion` and the classes `press`, `press-row` and `press-item`. `calendarMotion.ts` finds its parts by
   `data-part`, `data-row`, `data-month` and `data-small-month`.

@@ -22,7 +22,7 @@ type Entry = DayEntry<VisibleItem>
 
 const isTask = ({ item }: Entry) => item.kind === 'task'
 
-function Dots({ entries }: { entries: Entry[] }) {
+function Dots({ entries }: { entries: readonly Entry[] }) {
   return (
     <span className="flex h-1.5 overflow-hidden rounded-full">
       {entries.slice(0, MAX_DOTS).map((entry) => (
@@ -36,7 +36,7 @@ function Dots({ entries }: { entries: Entry[] }) {
   )
 }
 
-function Bars({ entries }: { entries: Entry[] }) {
+function Bars({ entries }: { entries: readonly Entry[] }) {
   return (
     <span className="flex w-full flex-col gap-[3px] pr-[2.5px] pl-[1.5px]">
       {entries.slice(0, MAX_BARS).map((entry) => (
@@ -74,7 +74,7 @@ function Label({ entry }: { entry: Entry }) {
   )
 }
 
-function Labels({ entries }: { entries: Entry[] }) {
+function Labels({ entries }: { entries: readonly Entry[] }) {
   // The last line counts the entries that do not fit.
   const shown = entries.length > MAX_LABELS ? entries.slice(0, MAX_LABELS - 1) : entries
   return (
@@ -91,7 +91,7 @@ function Labels({ entries }: { entries: Entry[] }) {
   )
 }
 
-function getMark(style: MonthStyle, entries: Entry[]): ReactNode {
+function getMark(style: MonthStyle, entries: readonly Entry[]): ReactNode {
   if (entries.length === 0) return null
   if (style === 'stacked') return <Bars entries={entries} />
   if (style === 'details') return <Labels entries={entries} />
@@ -99,7 +99,7 @@ function getMark(style: MonthStyle, entries: Entry[]): ReactNode {
 }
 
 /** Such as "Wednesday, December 23, 2026, 2 items". */
-function getDayName(date: LocalDate, entries: Entry[], style: MonthStyle): string {
+function getDayName(date: LocalDate, entries: readonly Entry[], style: MonthStyle): string {
   if (entries.length === 0) return formatFullDate(date)
   const count = `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`
   const titles = style === 'details' ? `: ${entries.map(({ item }) => item.title).join(', ')}` : ''
@@ -111,7 +111,7 @@ interface DayProps {
   isWeekend: boolean
   isToday: boolean
   style: MonthStyle
-  entries: Entry[]
+  entries: readonly Entry[]
   /** Only in the list view, where a tap selects the day instead of opening it. */
   isSelected: boolean
   onSelect: ((date: LocalDate) => void) | undefined

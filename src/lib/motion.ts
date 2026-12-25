@@ -12,6 +12,9 @@ const SPRING: KeyframeAnimationOptions = { duration: SPRING_MS, easing: SPRING_E
  * One transition: animations of what is on the screen, and of parts of the page before, which are
  * shown again on top without a function. The page itself is in its final state from the start, so
  * ending a scene at any time only removes decoration.
+ *
+ * All of it waits at its start until that has been painted. WebKit counts the time from before the
+ * first frame, which is a slow one, so the fastest part of a spring would be over when it shows.
  */
 export interface Scene {
   animate: (element: Element, keyframes: Keyframe[], options?: KeyframeAnimationOptions) => void
@@ -19,8 +22,28 @@ export interface Scene {
   addGhost: (host: Element, element: HTMLElement, box?: DOMRect) => void
   /** Styles for the time of the scene */
   setStyle: (element: HTMLElement, name: string, value: string) => void
+  /** Starts at once: for what a finger has let go of, or something small that shows quickly. */
+  play: () => void
   finish: () => void
 }
+
+/**
+ * How long an animation stays at its end. WebKit starts to show it later than it counts, and leaves
+ * out what is missing when its time is over, which is a jump at the end of a long way.
+ */
+const TAIL_MS = 100
+
+/** Two keyframes, and then a third one that is like the second. */
+function addTail([from, to]: Keyframe[], { easing, duration }: KeyframeAnimationOptions) {
+  const total = Number(duration) + TAIL_MS
+  return {
+    keyframes: [{ ...from, easing }, { ...to, offset: Number(duration) / total }, { ...to }],
+    timing: { duration: total, easing: 'linear' },
+  }
+}
+
+/** How much longer a scene may wait for its first frame, which can be slow */
+const START_LIMIT_MS = 1000
 
 const scenes = new Set<Scene>()
 const namedScenes = new Map<string, Scene>()
@@ -30,31 +53,55 @@ export function finishScene(name: string) {
   namedScenes.get(name)?.finish()
 }
 
-/** A scene with a name ends the one before with that name. */
-export function startScene(name?: string): Scene {
+/**
+ * A scene with a name ends the one before with that name. The places of the hosts of ghosts can be
+ * given when they were measured before, because measuring after a change lays out the page again.
+ */
+export function startScene(name?: string, origins = new Map<Element, DOMRect>()): Scene {
   if (name !== undefined) finishScene(name)
   const animations: Animation[] = []
   const undo: (() => void)[] = []
-  const origins = new Map<Element, DOMRect>()
   let end = 0
   let timer: number | undefined
+  let startTimer: number | undefined
+  let isPlaying = false
   const keepFor = (ms: number) => {
     if (ms <= end) return
     end = ms
     window.clearTimeout(timer)
-    // A timer, because an animation that never runs has no event for its end.
-    timer = window.setTimeout(scene.finish, ms)
+    // A timer, because an animation that never runs has no event for its end. It also ends a scene that
+    // still waits, because there are no frames while the app is in the background.
+    timer = window.setTimeout(scene.finish, isPlaying ? ms : ms + START_LIMIT_MS)
+  }
+  // The second of these comes after the first frame. The timer lets that frame end too: with less
+  // waiting than this, or in the animation frame itself, WebKit still loses the start.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      startTimer = window.setTimeout(scene.play, 0)
+    })
+  })
+  const cancelStart = () => {
+    cancelAnimationFrame(frame)
+    window.clearTimeout(startTimer)
   }
   const scene: Scene = {
     animate(element, keyframes, options = {}) {
       const timing = { ...SPRING, ...options }
+      // Fades with more keyframes are over before the end.
+      const tail = keyframes.length === 2 ? addTail(keyframes, timing) : null
       // It stays at its end until the ghosts are gone.
-      animations.push(element.animate(keyframes, { fill: 'both', ...timing }))
-      keepFor(Number(timing.duration) + (timing.delay ?? 0) + 20)
+      const animation = element.animate(tail?.keyframes ?? keyframes, {
+        fill: 'both',
+        ...timing,
+        ...tail?.timing,
+      })
+      if (!isPlaying) animation.pause()
+      animations.push(animation)
+      keepFor(Number(timing.duration) + (timing.delay ?? 0) + TAIL_MS + 20)
     },
     addGhost(host, element, box) {
       if (box) {
-        // Once, because measuring between changes would lay out the page each time.
+        // At most once, see above.
         const origin = origins.get(host) ?? host.getBoundingClientRect()
         origins.set(host, origin)
         Object.assign(element.style, {
@@ -85,7 +132,17 @@ export function startScene(name?: string): Scene {
       })
       keepFor(20)
     },
+    play() {
+      if (isPlaying) return
+      isPlaying = true
+      cancelStart()
+      for (const animation of animations) animation.play()
+      // The time that it waited does not count.
+      window.clearTimeout(timer)
+      if (end > 0) timer = window.setTimeout(scene.finish, end)
+    },
     finish() {
+      cancelStart()
       window.clearTimeout(timer)
       scenes.delete(scene)
       if (name !== undefined && namedScenes.get(name) === scene) namedScenes.delete(name)
@@ -120,13 +177,17 @@ export function readScroll(root: Element): () => void {
   }
 }
 
-/** A copy of an element starts at the top otherwise. */
-export function copyScroll(from: Element, to: Element) {
-  const copies = to.querySelectorAll('*')
-  for (const [index, element] of [...from.querySelectorAll('*')].entries()) {
-    if (!element.scrollLeft && !element.scrollTop) continue
-    const { scrollLeft: left, scrollTop: top } = element
-    copies[index]?.scrollTo({ left, top, behavior: 'instant' })
+/** For a copy of an element, which starts at the top otherwise. */
+export function readScrollForCopy(from: Element): (copy: Element) => void {
+  const positions = [...from.querySelectorAll('*')].flatMap(
+    ({ scrollLeft: left, scrollTop: top }, index) => (left || top ? [{ index, left, top }] : []),
+  )
+  return (copy) => {
+    if (positions.length === 0) return
+    const copies = copy.querySelectorAll('*')
+    for (const { index, left, top } of positions) {
+      copies[index]?.scrollTo({ left, top, behavior: 'instant' })
+    }
   }
 }
 

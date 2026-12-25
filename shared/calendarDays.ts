@@ -1,9 +1,12 @@
 import { getMinutes } from './dateNames.ts'
 import { addDays, getLocalDate, getLocalMs, type LocalDate } from './localTime.ts'
 import {
+  createFarCheck,
   getOccurrences,
+  getReach,
   type DatedOccurrence,
   type OccurrenceState,
+  type Reach,
   type ScheduledItem,
   type VisibleDays,
 } from './recurrence.ts'
@@ -146,16 +149,46 @@ function getPlaced(item: CalendarItem, days: VisibleDays): Placed[] {
   return placed
 }
 
+type DayEntries<Item extends CalendarItem> = ReadonlyMap<LocalDate, readonly DayEntry<Item>[]>
+
+interface KnownList {
+  /** Of each item, in the same order */
+  reaches: Reach[]
+  /** What was asked before, by its days and timezone */
+  days: Map<string, DayEntries<CalendarItem>>
+}
+
+/** Each month asks for its days, and again when it comes back. A list is never changed in place. */
+const knownLists = new WeakMap<readonly CalendarItem[], KnownList>()
+
+function getKnownList(items: readonly CalendarItem[]): KnownList {
+  let known = knownLists.get(items)
+  if (!known) {
+    known = { reaches: items.map(getReach), days: new Map() }
+    knownLists.set(items, known)
+  }
+  return known
+}
+
 /**
  * The entries of each day, all-day ones first and then by time. Days without entries are missing. The
- * timezone is the one of the screen.
+ * timezone is the one of the screen. The same list and days give the same object.
  */
 export function getDayEntries<Item extends CalendarItem>(
   items: readonly Item[],
   days: VisibleDays,
-): Map<LocalDate, DayEntry<Item>[]> {
+): DayEntries<Item> {
+  const known = getKnownList(items)
+  const key = `${days.from} ${days.to} ${days.timezone}`
+  // They were made from this list, so they have its type.
+  const before = known.days.get(key) as DayEntries<Item> | undefined
+  if (before) return before
+
   const entries = new Map<LocalDate, DayEntry<Item>[]>()
-  for (const item of items) {
+  const isFarAway = createFarCheck(days)
+  for (const [index, item] of items.entries()) {
+    const reach = known.reaches[index]
+    if (reach && isFarAway(reach)) continue
     for (const { occurrence, span } of getPlaced(item, days)) {
       const last = span.last < days.to ? span.last : days.to
       for (
@@ -171,5 +204,7 @@ export function getDayEntries<Item extends CalendarItem>(
     }
   }
   for (const list of entries.values()) list.sort(compareEntries)
+  if (known.days.size >= MAX_RANGES) known.days.clear()
+  known.days.set(key, entries)
   return entries
 }

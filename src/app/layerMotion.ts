@@ -1,10 +1,10 @@
 import { getReleaseEasing } from '../../shared/motionCurves'
 import {
-  copyScroll,
   FADE,
   finishScene,
   prefersReducedMotion,
   readScroll,
+  readScrollForCopy,
   startScene,
   type Scene,
 } from '../lib/motion'
@@ -62,29 +62,37 @@ export function rememberLayer(element: HTMLElement) {
   })
 }
 
+/** The bars of the page below a new one. Read them before the scene changes anything. */
+const readBars = (below: Element | undefined) =>
+  [...(below?.querySelectorAll<HTMLElement>('header, footer, [data-part=bottom]') ?? [])]
+    .filter((bar) => !bar.closest('[data-ghost]'))
+    .map((bar) => ({
+      bar,
+      box: bar.getBoundingClientRect(),
+      restoreScroll: readScrollForCopy(bar),
+    }))
+
 function moveBelow(
   scene: Scene,
   container: HTMLElement,
   below: HTMLElement | undefined,
-  motion: string,
+  /** Null when it does not move */
+  bars: ReturnType<typeof readBars> | null,
   opens: boolean,
 ) {
   if (!below) return
   scene.setStyle(below, 'visibility', 'visible')
-  if (motion !== 'push') return
+  if (!bars) return
   const away = { transform: `translateX(${-100 * PUSH_SHARE}%)` }
   const here = { transform: 'translateX(0)' }
-  const bars = [...below.querySelectorAll<HTMLElement>('header, footer, [data-part=bottom]')]
-    .filter((bar) => !bar.closest('[data-ghost]'))
-    .map((bar) => ({ bar, box: bar.getBoundingClientRect() }))
   scene.animate(below, opens ? [here, away] : [away, here])
   // Its bars stay in place, under those of the new page. As copies, because the page cuts them off.
-  for (const { bar, box } of bars) {
+  for (const { bar, box, restoreScroll } of bars) {
     const copy = bar.cloneNode(true) as HTMLElement
     scene.addGhost(container, copy, box)
     copy.style.zIndex = '0'
     below.after(copy)
-    copyScroll(bar, copy)
+    restoreScroll(copy)
     scene.animate(bar, [{ opacity: 0 }, { opacity: 0 }])
   }
 }
@@ -148,7 +156,12 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
     const below = frames.at(-2)
     const motion = top?.dataset.layer
     if (!top || motion === undefined) return
-    const scene = startScene(SCENE)
+    finishScene(SCENE)
+    const origins = new Map([[container, container.getBoundingClientRect()]])
+    const height = top.offsetHeight
+    const behindTop = getBehindTop(top)
+    const bars = motion === 'push' && !isReduced ? readBars(below) : null
+    const scene = startScene(SCENE, origins)
     const backdrop = top.previousElementSibling
     if (backdrop?.matches('[data-backdrop]')) {
       scene.animate(backdrop, [{ opacity: 0 }, { opacity: 1 }])
@@ -157,11 +170,10 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
       if (below) scene.setStyle(below, 'visibility', 'visible')
       scene.animate(top, [{ opacity: 0 }, { opacity: 1 }], FADE)
     } else if (motion === 'sheet') {
-      const height = top.offsetHeight
       scene.animate(top, [{ transform: `translateY(${height}px)` }, { transform: 'translateY(0)' }])
-      moveBehind(scene, top, below, getBehindTop(top), [0, 1])
+      moveBehind(scene, top, below, behindTop, [0, 1])
     } else {
-      moveBelow(scene, container, below, motion, true)
+      moveBelow(scene, container, below, bars, true)
       movePage(scene, top, motion, true)
     }
     return
@@ -171,13 +183,17 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
   if (!closed || closed.element.isConnected) return
   const { element, offset, height, backdrop } = closed
   const motion = element.dataset.layer ?? ''
-  const scene = startScene(SCENE)
   const below = frames.at(-1)
+  finishScene(SCENE)
+  const origins = new Map([[container, container.getBoundingClientRect()]])
+  const bars = motion === 'push' && !isReduced ? readBars(below) : null
+  const scene = startScene(SCENE, origins)
   if (backdrop) {
     scene.addGhost(container, backdrop)
     scene.animate(backdrop, [{ opacity: 1 }, { opacity: 0 }])
   }
-  element.style.transform = ''
+  // Without motion it fades where the finger has left it.
+  element.style.transform = isReduced && offset > 0 ? `translateY(${offset}px)` : ''
   scene.addGhost(container, element)
   closed.restoreScroll()
   if (isReduced) {
@@ -199,9 +215,11 @@ export function playLayers(container: HTMLElement, change: 'opened' | 'closed') 
     )
     moveBehind(scene, element, below, closed.behindTop, [1 - offset / height, 0], timing)
   } else {
-    moveBelow(scene, container, below, motion, false)
+    moveBelow(scene, container, below, bars, false)
     movePage(scene, element, motion, false)
   }
+  // What closes is painted already, and a finger can have moved it until now.
+  scene.play()
 }
 
 export interface SheetPull {
@@ -244,6 +262,7 @@ export function pullSheet(sheet: HTMLElement): SheetPull {
         { transform: 'translateY(0)' },
       ])
       moveBehind(scene, sheet, below, behindTop, [1 - offset / height, 1])
+      scene.play()
     },
     release,
   }
