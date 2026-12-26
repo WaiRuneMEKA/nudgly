@@ -1,9 +1,11 @@
 import type { EventDisplayInfo } from '@fullcalendar/react'
 import { CalendarDays, Clock, Repeat } from 'lucide-react'
+import { use } from 'react'
 import { formatClock, getMinutes } from '../../../../shared/dateNames'
 import { useCalendarData } from '../../../data/calendarData'
 import { getItemStyle } from '../itemStyle'
 import { AllDayIcon, TaskCircle } from '../phone/ItemIcon'
+import { ChosenCalendar } from './chosenCalendar'
 import { isInColumn, isPill, isStored, type Entry } from './gridEntries'
 
 /** The circle of a task. A click completes it, or opens it again. */
@@ -124,6 +126,9 @@ function TimelineContent({ info, isSelected }: Props) {
  */
 export function EntryContent({ info, isSelected }: Props) {
   const entry = info.event.extendedProps.entry as Entry | undefined
+  const chosenId = use(ChosenCalendar)
+  const isChosen = chosenId !== null && entry?.item.category_id === chosenId
+  const isFaded = chosenId !== null && entry !== undefined && !isChosen && !isSelected && !info.isMirror
   const isColumn = isInColumn(info)
   const isFilled = isColumn || isPill(info)
   let colors = ''
@@ -131,6 +136,8 @@ export function EntryContent({ info, isSelected }: Props) {
   else if (isFilled) {
     colors = entry?.item.kind === 'event' ? 'bg-(--item-fill) text-(--item-text)' : 'bg-task-fill'
   }
+  // A line stands out like the others with a color of their own.
+  else if (isChosen) colors = 'bg-(--item-fill) text-(--item-text)'
   let shape = 'items-center gap-1 rounded-[3px] pr-[3px] pl-px'
   if (isColumn) {
     shape = `gap-1 rounded-[4px] px-1 ${info.isShort ? 'items-center' : 'py-0.5'}`
@@ -142,7 +149,8 @@ export function EntryContent({ info, isSelected }: Props) {
       data-entry={entry?.id}
       data-selected={isSelected || undefined}
       style={entry && getItemStyle(entry.item.color)}
-      className={`flex h-full w-full min-w-0 ${shape} ${colors}`}
+      data-faded={isFaded || undefined}
+      className={`flex h-full w-full min-w-0 transition-opacity duration-150 ${isFaded ? 'opacity-30' : ''} ${shape} ${colors}`}
     >
       {isColumn && <TimelineContent info={info} isSelected={isSelected} />}
       {!isColumn && entry && isFilled && <Pill info={info} entry={entry} isSelected={isSelected} />}

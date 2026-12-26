@@ -16,7 +16,7 @@ function background(page: Page, selector: string) {
 
 for (const [colorScheme, phoneBg, macBg] of [
   ['light', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'],
-  ['dark', 'rgb(0, 0, 0)', 'rgb(35, 35, 35)'],
+  ['dark', 'rgb(0, 0, 0)', 'rgb(29, 31, 32)'],
 ] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme })

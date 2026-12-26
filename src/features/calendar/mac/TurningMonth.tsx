@@ -25,10 +25,14 @@ export function TurningMonth({ date, today, onSelect, size }: Props) {
       month: Math.min(Math.max(month + step, 0), MONTH_COUNT - 1),
     })
   }
+  const isSidebar = size === 'sidebar'
+  const icon = isSidebar ? { size: 20, strokeWidth: 1.5 } : { size: 16, strokeWidth: 2 }
   const arrow = 'flex size-6 items-center justify-center rounded-md text-label-2'
   return (
     <>
-      <div className="mb-1 flex h-6 items-center justify-between">
+      <div
+        className={`flex h-6 items-center justify-between ${isSidebar ? 'mr-[3px] mb-[9px]' : 'mb-1'}`}
+      >
         <button
           type="button"
           aria-label="Show previous month"
@@ -37,7 +41,7 @@ export function TurningMonth({ date, today, onSelect, size }: Props) {
           }}
           className={arrow}
         >
-          <ChevronLeft aria-hidden size={16} strokeWidth={2} />
+          <ChevronLeft aria-hidden {...icon} />
         </button>
         <p className="font-semibold text-label-2">{formatMonthAndYear(getMonthStart(month))}</p>
         <button
@@ -48,7 +52,7 @@ export function TurningMonth({ date, today, onSelect, size }: Props) {
           }}
           className={arrow}
         >
-          <ChevronRight aria-hidden size={16} strokeWidth={2} />
+          <ChevronRight aria-hidden {...icon} />
         </button>
       </div>
       <SmallMonth month={month} today={today} selected={date} onSelect={onSelect} size={size} />

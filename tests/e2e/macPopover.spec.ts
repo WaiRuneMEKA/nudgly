@@ -31,7 +31,8 @@ async function open(page: Page, path = MONTH, change?: (tables: Tables) => void)
   change?.(tables)
   const requests = await mockSupabase(page, tables)
   await page.goto(path)
-  await expect(page.locator('[data-entry]').first()).toBeAttached()
+  // Items are hidden until they have their place.
+  await expect(page.locator('[data-entry]').first()).toBeVisible()
   return { tables, requests, countSaves: () => requests.filter((name) => name === SAVE).length }
 }
 
@@ -60,7 +61,17 @@ const field = (page: Page, name: string) => popover(page).getByLabel(name, { exa
 const expand = (page: Page) => popover(page).getByRole('button', { name: /^Date and time/ }).click()
 
 async function openItem(page: Page, number: number) {
-  await entry(page, number).first().click()
+  // It is hidden until it has its place, also after a reload.
+  await expect(entry(page, number).first()).toBeVisible()
+  // A month has more weeks above the visible ones.
+  const inSight = await entry(page, number).evaluateAll((all) => {
+    const area = document.querySelector('main')?.getBoundingClientRect()
+    return all.findIndex((element) => {
+      const { top, bottom } = element.getBoundingClientRect()
+      return area !== undefined && top >= area.top + 40 && bottom <= area.bottom
+    })
+  })
+  await entry(page, number).nth(Math.max(inSight, 0)).click()
   await expect(popover(page)).toBeVisible()
 }
 
@@ -1532,6 +1543,25 @@ test.describe('the files of the calendar', () => {
       expect(box?.width).toBeLessThan(200)
     })
   }
+
+  test('a double click before the page of the item is there opens it once', async ({ page }) => {
+    const { promise: isReleased, resolve: release } = Promise.withResolvers<undefined>()
+    await page.route(/\/assets\/items-.*\.js/, async (route) => {
+      await isReleased
+      await route.continue()
+    })
+    const { tables } = await open(page)
+    await entryButton(page, EXAM).dblclick()
+    await expect(page).toHaveURL(`/items/${getId(EXAM)}`)
+    // Another one does not come on top of it either.
+    await entryButton(page, BOTANY).click()
+    release(undefined)
+    await field(page, 'Title').fill('Typed')
+    await page.keyboard.press('Enter')
+    await expect(popover(page)).toHaveCount(0)
+    await expect(page).toHaveURL(MONTH)
+    expect(getItem(tables, EXAM)).toMatchObject({ title: 'Typed' })
+  })
 
   test('Escape leads back while the page of the item is still loading', async ({ page }) => {
     await mockSupabase(page, createSampleData())

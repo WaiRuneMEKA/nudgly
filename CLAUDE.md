@@ -44,6 +44,8 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   imports FullCalendar 7. `useMacFiles.ts` loads it together with the item popover, and never on an
   iPhone. Every item has a `data-entry` with the id and the occurrence, and `openEntry` in
   `MacCalendar.tsx` opens it. `openItem.ts` is what the calendar and the open item know about each other.
+  A month is one long scroller of all weeks (`useMonthScroll.ts`, `shared/weekGrid.ts`), and
+  `useShownDate.ts` decides which day is shown when the address, the scrolling and an open item differ.
 - `src/features/items/`: details and the add/edit form. `draft.ts` turns an item into what the form holds
   and back into what `save_item` gets. The rules for dates and alerts are in `shared/schedule.ts` and
   `shared/alertChoices.ts`. `useItemForm.ts` holds the form and saves it for both layouts: `ItemSheet.tsx`
@@ -111,6 +113,8 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - New pages and sheets get their motion from `LayerStack`. For the rest there are `Reveal`, `useExitMotion`,
   `useRowMotion` and the classes `press`, `press-row` and `press-item`. `calendarMotion.ts` finds its parts by
   `data-part`, `data-row`, `data-month` and `data-small-month`.
+- Nothing opens on top while the address is already another one than the page that is drawn, as after the
+  first of two quick clicks (`LayerLink`, `openOnTop` in `MacCalendar.tsx`). The second one could not close.
 - Call `announceTraversal()` before code goes back in the history, or it counts as an iOS edge swipe.
 - Times are entered with `TimeWheel`, never with a native time field. On a Mac they are typed, in our own
   text fields (`mac/TypedField.tsx`, rules in `shared/typedTimes.ts`), as native ones follow the system.
@@ -128,6 +132,20 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - FullCalendar only draws. It gets local times as if they were UTC, and `shared/calendarBlocks.ts` turns
   items into blocks and drags into schedules. Use `@fullcalendar/react` 7 only: no v6 packages, no premium
   plugins, no rrule plugin. While something is dragged, its list of events must not change.
+- The weeks of a Mac month have places that never change, and FullCalendar draws only some of them. Every
+  change of the drawn weeks builds all their rows again, so it waits for the end of the scrolling where it
+  can, is a transition before that, and never happens during a drag. Scrolling must not render
+  FullCalendar: what changes with it, such as the shown month and the highlighted calendar, reaches the
+  days and items through a context.
+- The drawn weeks are a layer of their own, or Safari takes long to paint a number again. Messages lie on
+  top of a month, because another height draws everything again.
+- The address follows the scrolling of a Mac month with `replace`, and that must not scroll. Only a new
+  `request` of `useShownDate` goes to the first week of a month.
+- FullCalendar remembers the places of the days when the button goes down, long before a drag starts. From
+  then until the drop, the drawn weeks and the items stay as they are and nothing scrolls by itself. What
+  comes meanwhile goes through `whenReleased` (`useDragCancel.ts`).
+- The keyboard and screen readers find only the weeks in sight (`useMonthRows.ts`). A key never changes an
+  item that cannot be seen.
 - A dragged item is saved with `moveItem` of `useCalendarData()`. Series cannot be dragged yet. The calendar
   keeps its old list until the items know about the move, or the item jumps back for a moment.
 - The service worker keeps the `EventGrid-*` files only on a Mac, which asks for them

@@ -37,6 +37,11 @@
   --color-mac-line: var(--mac-line);
   --color-mac-line-strong: var(--mac-line-strong);
   --color-mac-panel: var(--mac-panel);
+  --color-mac-sidebar: var(--mac-sidebar);
+  --color-mac-sidebar-line: var(--mac-sidebar-line);
+  --color-mac-sidebar-chosen: var(--mac-sidebar-chosen);
+  --color-mac-sidebar-accent: var(--mac-sidebar-accent);
+  --color-mac-sidebar-today: var(--mac-sidebar-today);
   --color-mac-popover: var(--mac-popover);
   --color-mac-field: var(--mac-field);
 

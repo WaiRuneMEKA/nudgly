@@ -25,15 +25,19 @@ function getDistance({ left, top, width, height }: Box, point: { x: number; y: n
   return Math.hypot(x, y)
 }
 
-/** What can be seen of an element that lies in something that scrolls. */
+/** What can be seen of an element that lies in something that scrolls, also inside of another one. */
 function getShownBox(element: Element): Box {
-  const box = element.getBoundingClientRect()
+  let box: Box = element.getBoundingClientRect()
   for (let frame = element.parentElement; frame; frame = frame.parentElement) {
-    if (!/auto|scroll/.test(getComputedStyle(frame).overflowY)) continue
+    // A month does not scroll while an item is open.
+    const isFrame =
+      frame.matches('[data-scroller]') || /auto|scroll/.test(getComputedStyle(frame).overflowY)
+    if (!isFrame) continue
     const visible = frame.getBoundingClientRect()
+    const { left, width } = box
     const top = Math.min(Math.max(box.top, visible.top), visible.bottom)
     // It points to the edge behind which the item is.
-    return getVisiblePart(box, visible) ?? { left: box.left, top, width: box.width, height: 0 }
+    box = getVisiblePart(box, visible) ?? { left, top, width, height: 0 }
   }
   return box
 }

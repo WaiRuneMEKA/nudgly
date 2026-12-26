@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { getViewTitle, moveView, type View } from '../../../shared/calendarViews'
 import type { LocalDate } from '../../../shared/localTime'
+import { getMonthIndex } from '../../../shared/monthGrid'
+import type { NewItemTimes } from '../../../shared/newItemTimes'
 import type { Shortcut } from '../../../shared/shortcuts'
 import { WEEKDAYS } from '../../../shared/weekdays'
 import { useLayer, useStateOnTop } from '../../app/layers'
@@ -9,15 +11,16 @@ import { NoticeLine } from '../../components/NoticeBar'
 import { useCalendarData } from '../../data/calendarData'
 import { useDeleteItem } from '../../data/useDeleteItem'
 import { useWaitingUpdate } from '../../lib/updaterContext'
+import { ChosenCalendar } from './mac/chosenCalendar'
 import { DayPanel } from './mac/DayPanel'
-import { getRange, type Entry } from './mac/gridEntries'
+import type { Entry } from './mac/gridEntries'
 import {
   closeOpenItemFor,
   findEntryElements,
+  getOpenItem,
   isInSight,
   takeNextAction,
   useOpenItem,
-  type OpenItem,
 } from './mac/openItem'
 import { Sidebar } from './mac/Sidebar'
 import { SidebarButton, TitleBar, Toolbar } from './mac/Toolbar'
@@ -25,8 +28,8 @@ import { useHeldKeys } from './mac/useHeldKeys'
 import { useLastView } from './mac/useLastView'
 import { useMacFiles } from './mac/useMacFiles'
 import { useShortcuts } from './mac/useShortcuts'
+import { ShownMonth, useShownDate } from './mac/useShownDate'
 import { useSidebar } from './mac/useSidebar'
-import { useWheelSteps } from './mac/useWheelSteps'
 import { YearView } from './mac/YearView'
 import { getItemPath, getNewItemPath, getTimedItemPath, getViewPath } from './paths'
 import { Notices } from './phone/PhoneShell'
@@ -56,38 +59,13 @@ interface Props {
   timezone: string
 }
 
-/**
- * The day that the calendar shows. An open item takes it along when it is on another page, and it stays
- * there when the item closes.
- */
-function useShownDate(view: View, date: LocalDate, openItem: OpenItem | null) {
-  const [moved, setMoved] = useState<{ from: LocalDate; to: LocalDate } | null>(null)
-  if (openItem) {
-    const { from, to } = getRange(view === 'year' ? 'month' : view, date)
-    const { days } = openItem
-    const target = days && (days.last < from || days.first > to) ? days.first : null
-    const isKnown = moved?.from === date && moved.to === target
-    if (target === null ? moved !== null : !isKnown) {
-      setMoved(target === null ? null : { from: date, to: target })
-    }
-  } else if (
-    moved &&
-    // The address has followed, or it cannot say more: a year stands for all of its days.
-    (moved.from !== date || getViewPath(view, moved.to) === getViewPath(view, date))
-  ) {
-    setMoved(null)
-  }
-  return moved?.from === date ? moved.to : date
-}
-
-/** Whether a key means the selected item: it has the focus, or nothing has it and the item can be seen. */
+/** Whether a key means the selected item: it can be seen, and has the focus or nothing has it. */
 function isMeant(elements: HTMLElement[]): boolean {
   const { activeElement } = document
-  if (activeElement === null || activeElement.matches('body, [data-layer]')) {
-    return elements.some(isInSight)
-  }
+  const visible = elements.filter(isInSight)
+  if (activeElement === null || activeElement.matches('body, [data-layer]')) return visible.length > 0
   const button = activeElement.closest('[role=button]')
-  return elements.some((element) => button?.contains(element) === true)
+  return visible.some((element) => button?.contains(element) === true)
 }
 
 export function MacCalendar({ view: addressView, date: addressDate, today, timezone }: Props) {
@@ -95,14 +73,20 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
   const { pathname } = useLocation()
   const stateOnTop = useStateOnTop()
   const { isTop } = useLayer()
-  const { items } = useCalendarData()
+  const { items, categories } = useCalendarData()
   const deleteItem = useDeleteItem()
   const sidebar = useSidebar()
   const lastView = useLastView(addressView)
   const openItem = useOpenItem()
   // A year has no items, so the month of the open one shows instead.
   const view = lastView === 'year' && openItem ? 'month' : lastView
-  const date = useShownDate(lastView, addressDate, openItem)
+  const { target, date, isScrolling, onShowWeeks, onFollow, goToMonth } = useShownDate(
+    lastView,
+    view,
+    addressDate,
+    openItem,
+    today,
+  )
   const { files, hasFailed, canRetry, retry } = useMacFiles(view !== 'year')
   const Grid = files?.EventGrid
   const update = useWaitingUpdate()
@@ -110,19 +94,37 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const openId = openItem?.entryId ?? null
   if (openId !== null && openId !== selectedId) setSelectedId(openId)
+  /** Its items stand out. Kept while the view changes, but not when the app starts again. */
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const chosen = categories.find(({ id, archived_at }) => id === chosenId && archived_at === null)
+  if (chosenId !== null && !chosen) setChosenId(null)
   const [scrollCount, setScrollCount] = useState(0)
-  const content = useRef<HTMLDivElement>(null)
 
   const show = (nextView: View, nextDate: LocalDate) => {
     const path = getViewPath(nextView, nextDate)
-    if (path === getViewPath(lastView, addressDate)) return
+    if (path === getViewPath(lastView, addressDate)) {
+      // The month can be scrolled away from it.
+      goToMonth()
+      return
+    }
     // Going back leaves a view, it does not go through all the days that it has shown.
     void navigate(path, { replace: nextView === lastView })
   }
+  /** False after another click that has opened something, which is not drawn yet, as in LayerLink. */
+  const openOnTop = (path: string) => {
+    if (window.location.pathname !== pathname) return false
+    void navigate(path, { state: stateOnTop })
+    return true
+  }
+  /** The keys that came while the address was already another one, but the page not drawn yet */
+  const early = useRef<Shortcut[]>([])
   const actions = {
     show,
     step: (direction: 1 | -1) => {
-      show(view, moveView(view, date, direction, today))
+      // Every step counts, however quickly they come.
+      if (window.location.pathname === pathname) {
+        show(view, moveView(view, date, direction, today))
+      } else early.current.push({ type: direction === 1 ? 'next' : 'previous' })
     },
     goToToday: () => {
       show(view, today)
@@ -130,12 +132,10 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
     },
     /** The one place that opens an item. Its element can be found by its data-entry. */
     openEntry: ({ id, item, occurrence }: Entry) => {
+      if (!openOnTop(getItemPath(item.id, occurrence.key))) return
       setSelectedId(id)
-      void navigate(getItemPath(item.id, occurrence.key), { state: stateOnTop })
     },
-    openOnTop: (path: string) => {
-      void navigate(path, { state: stateOnTop })
-    },
+    openOnTop,
   }
   type Actions = typeof actions
   const latest = useRef<Actions>(actions)
@@ -152,10 +152,16 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
     if (!isWaiting) action(actions)
   }
   useEffect(() => {
-    if (!isTop || openItem) return
-    // The address follows first, so that going back leads here again.
-    if (date !== addressDate) show(lastView, date)
-    else takeNextAction()?.()
+    // An item that was just opened has its own address already.
+    if (!isTop || openItem || window.location.pathname !== pathname) return
+    const path = getViewPath(lastView, date)
+    if (path === getViewPath(lastView, addressDate)) {
+      takeNextAction()?.()
+    } else if (!isScrolling) {
+      // The address follows first, so that going back leads here again.
+      onFollow(date)
+      void navigate(path, { replace: true })
+    }
   })
 
   // The focus goes back to the item, also to a new one, and when it was drawn again meanwhile.
@@ -200,12 +206,11 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
     void deleteItem(item)
   }
 
-  /** The last key that came while the address was already another one, but the page not drawn yet */
-  const early = useRef<Shortcut>(null)
   const handleShortcut = (shortcut: Shortcut) => {
-    if (window.location.pathname !== pathname) {
-      // Something else can be selected by then.
-      early.current = shortcut.type === 'delete' ? null : shortcut
+    const isStep = shortcut.type === 'previous' || shortcut.type === 'next'
+    if (!isStep && window.location.pathname !== pathname) {
+      // Only the last one counts. Something else can be selected by then.
+      early.current = shortcut.type === 'delete' ? [] : [shortcut]
       return
     }
     switch (shortcut.type) {
@@ -231,17 +236,38 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
         deleteSelected()
         break
       case 'escape':
-        setSelectedId(null)
+        if (selectedId === null) setChosenId(null)
+        else setSelectedId(null)
     }
   }
   useShortcuts(isTop, handleShortcut)
   useEffect(() => {
-    const shortcut = early.current
-    if (!shortcut || (isTop && window.location.pathname !== pathname)) return
-    early.current = null
-    if (isTop) handleShortcut(shortcut)
+    if (isTop && window.location.pathname !== pathname) return
+    const [shortcut, ...others] = early.current
+    early.current = isTop ? others : []
+    if (isTop && shortcut) handleShortcut(shortcut)
   })
-  useWheelSteps(content, view === 'month' && isTop, actions.step)
+
+  // They stay the same, so that the calendar is not drawn again while a month is scrolled.
+  const latestRun = useRef(run)
+  useLayoutEffect(() => {
+    latestRun.current = run
+  })
+  const openFromGrid = useCallback((entry: Entry) => {
+    // A click on the open item changes nothing.
+    if (entry.id === getOpenItem()?.entryId) return
+    latestRun.current((now) => {
+      now.openEntry(entry)
+    })
+  }, [])
+  const createFromGrid = useCallback((times: NewItemTimes) => {
+    latestRun.current((now) => {
+      now.openOnTop(getTimedItemPath(times))
+    })
+  }, [])
+  const deselect = useCallback(() => {
+    setSelectedId(null)
+  }, [])
 
   const isDay = view === 'day'
   return (
@@ -250,9 +276,17 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
       className="relative flex h-full bg-mac-weekday pr-safe-right pb-safe-bottom pl-safe-left text-[13px]"
     >
       <SidebarButton isOpen={sidebar.isOpen} onToggle={sidebar.toggle} />
-      {sidebar.isOpen && <Sidebar date={date} today={today} onSelectDate={selectDate} />}
+      {sidebar.isOpen && (
+        <Sidebar
+          date={date}
+          today={today}
+          onSelectDate={selectDate}
+          chosenId={chosenId}
+          onChoose={setChosenId}
+        />
+      )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <div className="@container relative flex min-h-0 flex-1 flex-col pt-safe-top">
           <Toolbar
             view={view}
@@ -266,10 +300,7 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
           />
           <TitleBar view={view} date={date} onStep={step} onToday={goToToday} />
           {isDay && <DayPanel date={date} today={today} onSelectDate={selectDate} />}
-          <main
-            ref={content}
-            className={`flex min-h-0 flex-1 flex-col ${isDay ? '@4xl:mr-[387px]' : ''}`}
-          >
+          <main className={`flex min-h-0 flex-1 flex-col ${isDay ? '@4xl:mr-[387px]' : ''}`}>
             {view === 'month' && <MonthHeader />}
             {isDay && (
               <p className="h-[38px] shrink-0 border-b border-mac-line-strong px-3.5 pt-1 text-[19px]">
@@ -289,37 +320,35 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
               />
             ) : (
               Grid && (
-                <Grid
-                  // The current time is drawn anew in another timezone.
-                  key={`${view} ${timezone}`}
-                  view={view}
-                  date={date}
-                  today={today}
-                  timezone={timezone}
-                  selectedId={selectedId}
-                  scrollCount={scrollCount}
-                  isActive={isTop}
-                  onOpen={(entry) => {
-                    // A click on the open item changes nothing.
-                    if (entry.id === openId) return
-                    run((now) => {
-                      now.openEntry(entry)
-                    })
-                  }}
-                  onDeselect={() => {
-                    setSelectedId(null)
-                  }}
-                  onCreate={(times) => {
-                    run((now) => {
-                      now.openOnTop(getTimedItemPath(times))
-                    })
-                  }}
-                />
+                // Without the items of a hidden calendar, there is nothing to stand out from.
+                <ChosenCalendar value={chosen?.is_visible ? chosen.id : null}>
+                  <ShownMonth value={getMonthIndex(date)}>
+                    <Grid
+                      // The current time is drawn anew in another timezone.
+                      key={`${view} ${timezone}`}
+                      view={view}
+                      date={target.date}
+                      request={target.request}
+                      today={today}
+                      timezone={timezone}
+                      selectedId={selectedId}
+                      scrollCount={scrollCount}
+                      isActive={isTop}
+                      onOpen={openFromGrid}
+                      onDeselect={deselect}
+                      onCreate={createFromGrid}
+                      onShowWeeks={onShowWeeks}
+                    />
+                  </ShownMonth>
+                </ChosenCalendar>
               )
             )}
           </main>
         </div>
-        <div className="relative z-20 bg-mac-weekday">
+        {/* On top of a month, whose weeks would all be drawn again for another height. */}
+        <div
+          className={`z-20 bg-mac-weekday ${view === 'month' ? 'absolute inset-x-0 bottom-0' : 'relative'}`}
+        >
           {hasFailed && (
             <NoticeLine
               text="The calendar could not be loaded."

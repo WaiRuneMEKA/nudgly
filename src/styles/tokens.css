@@ -53,8 +53,15 @@
   /* Between days and hours, and the stronger one below the head of the calendar */
   --mac-line: #e2e2e4;
   --mac-line-strong: #cfcfd2;
-  /* The sidebar and the panel beside a day */
+  /* The panel beside a day */
   --mac-panel: #ededf0;
+  /* The sidebar, which lies on the calendar with an edge, and what is chosen in it */
+  --mac-sidebar: #f7f7f8;
+  --mac-sidebar-line: #dcdcdf;
+  --mac-sidebar-chosen: #e8e8eb;
+  --mac-sidebar-accent: #c90014;
+  /* Today in its small month */
+  --mac-sidebar-today: #ffffff;
   /* An item beside its place in the calendar, and its fields */
   --mac-popover: #ececee;
   --mac-field: rgb(255 255 255 / 0.75);
@@ -106,12 +113,17 @@
 
     --preview: #1c1c1e;
 
-    --mac-weekday: #232323;
-    --mac-weekend: #2c2c2c;
-    --mac-weekend-tint: rgb(255 255 255 / 0.041);
-    --mac-line: #3a3a3c;
-    --mac-line-strong: #48484a;
+    --mac-weekday: #1d1f20;
+    --mac-weekend: #252728;
+    --mac-weekend-tint: rgb(255 255 255 / 0.036);
+    --mac-line: #3e4042;
+    --mac-line-strong: #4b4d4f;
     --mac-panel: #2f2f31;
+    --mac-sidebar: #141516;
+    --mac-sidebar-line: #313133;
+    --mac-sidebar-chosen: #242426;
+    --mac-sidebar-accent: #ff453a;
+    --mac-sidebar-today: #141516;
     --mac-popover: #1f1f20;
     --mac-field: rgb(255 255 255 / 0.06);
   }

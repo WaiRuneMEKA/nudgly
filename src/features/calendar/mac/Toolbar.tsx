@@ -24,7 +24,7 @@ export function SidebarButton({ isOpen, onToggle }: { isOpen: boolean; onToggle:
       aria-expanded={isOpen}
       aria-controls={isOpen ? 'sidebar' : undefined}
       onClick={onToggle}
-      className={`absolute top-[calc(var(--safe-top)+12px)] z-20 ${ICON_BUTTON} ${isOpen ? 'left-[calc(var(--safe-left)+188px)]' : 'left-[calc(var(--safe-left)+12px)]'}`}
+      className={`absolute top-[calc(var(--safe-top)+12px)] z-20 ${ICON_BUTTON} ${isOpen ? 'left-[calc(var(--safe-left)+191px)]' : 'left-[calc(var(--safe-left)+12px)]'}`}
     >
       <PanelLeft aria-hidden size={18} strokeWidth={1.75} />
     </button>

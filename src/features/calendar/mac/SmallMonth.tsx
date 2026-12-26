@@ -52,8 +52,9 @@ export function SmallMonth({ month, today, selected, onSelect, size }: Props) {
     if (isOutside) color = 'text-label-3'
     // Beside a day, only that day has a circle.
     if (isToday && size === 'panel' && selected !== today) color = 'text-accent'
-    else if (isToday) color = 'bg-accent text-on-accent'
-    else if (date === selected && !isOutside) color = 'bg-label text-bg'
+    else if (isToday) {
+      color = `bg-accent ${size === 'sidebar' ? 'text-mac-sidebar-today' : 'text-on-accent'}`
+    } else if (date === selected && !isOutside) color = 'bg-label text-bg'
     return (
       <button
         type="button"

@@ -19,8 +19,13 @@ export type GridView = 'day' | 'week' | 'month'
 /** A new item has no version before it is saved. */
 export const isStored = ({ rev }: VisibleItem) => rev > 0
 
-/** The days that a view shows. */
-export function getRange(view: GridView, date: LocalDate): { from: LocalDate; to: LocalDate } {
+export interface Days {
+  from: LocalDate
+  to: LocalDate
+}
+
+/** The days that a view shows, for a month when it is opened. */
+export function getRange(view: GridView, date: LocalDate): Days {
   if (view === 'day') return { from: date, to: date }
   if (view === 'week') return { from: getWeekStart(date), to: addDays(getWeekStart(date), 6) }
   const from = getWeekStart(getMonthStart(getMonthIndex(date)))
@@ -42,15 +47,13 @@ const coversDays = ({ start, end }: { start: LocalMs; end: LocalMs }) =>
  */
 export function createGridEvents(
   items: readonly VisibleItem[],
-  view: GridView,
-  date: LocalDate,
+  grid: Grid,
+  { from, to }: Days,
   timezone: string,
   openItem: VisibleItem | null = null,
   /** False while something is not saved */
   canDrag = true,
 ): EventInput[] {
-  const { from, to } = getRange(view, date)
-  const grid: Grid = view === 'month' ? 'month' : 'timeline'
   // An event of the night before can end on the first day.
   const getEntries = (list: readonly VisibleItem[]) =>
     [...getDayEntries(list, { from, to, timezone }).values()].flat()

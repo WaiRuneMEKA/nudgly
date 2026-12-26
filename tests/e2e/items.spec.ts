@@ -251,6 +251,27 @@ test.describe('editing', () => {
     await expect(day(page, 'Tuesday, December 29')).toContainText('Final exam')
   })
 
+  test('a second tap while its page still loads does not open it twice', async ({ page }) => {
+    const { promise: isReleased, resolve: release } = Promise.withResolvers<undefined>()
+    await page.route(/\/assets\/items-.*\.js/, async (route) => {
+      await isReleased
+      await route.continue()
+    })
+    await open(page, '/month/2026-12-23')
+    await page.getByRole('link', { name: 'Add', exact: true }).evaluate(async (link: HTMLElement) => {
+      link.click()
+      // As a finger that is quicker than the page
+      await new Promise((resolve) => setTimeout(resolve))
+      link.click()
+    })
+    release(undefined)
+    const form = sheet(page, 'New Event')
+    await form.getByLabel('Title').fill('Picnic')
+    await form.getByRole('button', { name: 'Add' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page).toHaveURL('/month/2026-12-23')
+  })
+
   test('a conflict offers the new version', async ({ page }) => {
     const { tables } = await open(page, `/items/${ITEM}09/edit`)
     const form = sheet(page, 'Edit Event')

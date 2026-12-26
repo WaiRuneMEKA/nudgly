@@ -20,7 +20,8 @@ async function open(page: Page, path = '/', change?: (tables: Tables) => void) {
   change?.(tables)
   const requests = await mockSupabase(page, tables)
   await page.goto(path)
-  await expect(page.locator('[data-entry]').first()).toBeAttached()
+  // Items are hidden until they have their place.
+  await expect(page.locator('[data-entry]').first()).toBeVisible()
   return { tables, requests }
 }
 
@@ -78,18 +79,33 @@ test.describe('views', () => {
   test('the month has six weeks of the same height and every kind of item', async ({ page }) => {
     await open(page)
     await expect(heading(page)).toHaveText('December 2026')
-    const days = page.getByRole('main').locator('[data-date]')
-    await expect(days).toHaveCount(42)
-    const heights = await days.evaluateAll((all) =>
-      all.map((day) => day.getBoundingClientRect().height),
-    )
+    // More weeks are drawn above and below, for the scrolling.
+    const getHeights = () =>
+      page.getByRole('main').evaluate((main) => {
+        const { top, bottom } = main.querySelector('[data-scroller]')?.getBoundingClientRect() ?? {}
+        if (top === undefined || bottom === undefined) return []
+        return [...main.querySelectorAll('[data-date]')]
+          .map((day) => day.getBoundingClientRect())
+          .filter((day) => day.bottom > top + 2 && day.top < bottom - 2)
+          .map(({ height }) => height)
+      })
+    await expect.poll(async () => (await getHeights()).length).toBe(42)
+    const heights = await getHeights()
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1.5)
     expect(Math.min(...heights)).toBeGreaterThan(120)
     await expect(cell(page, '2026-12-01')).toContainText('Dec 1')
     await expect(cell(page, '2027-01-01')).toContainText('Jan 1')
 
     await expect(entry(page, 2)).toHaveText('Botany09:15')
-    await expect(entry(page, 1)).toHaveCount(12)
+    const countVisible = () =>
+      entry(page, 1).evaluateAll((all) => {
+        const area = document.querySelector('main [data-scroller]')?.getBoundingClientRect()
+        return all.filter((element) => {
+          const { top, bottom } = element.getBoundingClientRect()
+          return area !== undefined && top >= area.top && bottom <= area.bottom
+        }).length
+      })
+    expect(await countVisible()).toBe(12)
     await expect(entry(page, 15)).toHaveCount(0)
     await expect(entry(page, 4)).toHaveText('Choir')
   })
@@ -141,15 +157,6 @@ test.describe('views', () => {
     await page.goto('/day/2026-12-31')
     await page.getByRole('button', { name: 'Next day' }).click()
     await expect(heading(page)).toHaveText('January 1, 2027')
-  })
-
-  test('one swipe turns one month', async ({ page }) => {
-    await open(page, '/month/2026-12-23')
-    await page.mouse.move(800, 500)
-    for (const delta of [10, 40, 80, 60, 40, 20, 10, 5, 2]) await page.mouse.wheel(0, delta)
-    await expect(heading(page)).toHaveText('January 2027')
-    await page.waitForTimeout(400)
-    await expect(heading(page)).toHaveText('January 2027')
   })
 
   test('the current time, and an hour that suits the day', async ({ page }) => {
