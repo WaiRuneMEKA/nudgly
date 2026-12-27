@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createQueryClient } from '../data/queryClient'
 import { createSession, type Session } from '../features/auth/session'
 import { createPushDevice, type PushDevice } from '../features/notifications/pushDevice'
+import { forgetPreferencesAfter } from '../features/tasks/taskPreferences'
 import type { AppConfig } from '../lib/config'
 import { createAppClient, type AppClient } from '../lib/supabase'
 
@@ -16,6 +17,7 @@ export interface Backend {
 export function createBackend(config: AppConfig): Backend {
   const client = createAppClient(config)
   const session = createSession(client)
+  forgetPreferencesAfter(session)
   return {
     client,
     session,

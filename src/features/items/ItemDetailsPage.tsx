@@ -160,6 +160,7 @@ function ItemDetails() {
   const belowDay = below?.match(/^\/day\/(.+)/)?.[1]
   let label = getMonthLabel(date, today)
   if (below === '/search') label = 'Search'
+  else if (below === '/tasks') label = 'Tasks'
   // The day that was open, or the one next to it where the item is.
   else if (belowDay !== undefined) label = getDayLabel(belowDay > date ? belowDay : date, today)
   const backContent = (

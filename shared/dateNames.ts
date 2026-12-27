@@ -43,7 +43,8 @@ export const formatShortDate = createFormat({
 
 /** "Wednesday" */
 export const formatWeekday = createFormat({ weekday: 'long' })
-const formatShortWeekday = createFormat({ weekday: 'short' })
+/** "Wed" */
+export const formatShortWeekday = createFormat({ weekday: 'short' })
 /** "Dec 24" */
 export const formatDay = createFormat({ month: 'short', day: 'numeric' })
 

@@ -21,6 +21,15 @@ test('above or below a wide anchor', () => {
   expect(above).toMatchObject({ top: 800 - ARROW_SIZE - 260, arrowSide: 'bottom' })
 })
 
+test('below a button of a toolbar, when there is room', () => {
+  const button = at(240, 12, 28, 28)
+  const below = placePopover(button, SIZE, BOUNDS, true)
+  expect(below).toMatchObject({ top: 40 + ARROW_SIZE, arrowSide: 'top' })
+  expect(below.left + below.arrow).toBe(254)
+  const tall = placePopover(button, { width: 300, height: 860 }, BOUNDS, true)
+  expect(tall).toMatchObject({ left: 268 + ARROW_SIZE, arrowSide: 'left' })
+})
+
 test('never leaves the window', () => {
   for (const left of [-50, 8, 300, 700, 1100, 1300, 1430]) {
     for (const top of [-50, 8, 200, 500, 880, 950]) {

@@ -6,6 +6,7 @@ import {
   createDraftSchema,
   readDraft,
   describeKeptTexts,
+  getDefaultCategory,
   getTypedTexts,
   isSameApartFromTitle,
   toFields,
@@ -200,4 +201,28 @@ test('a new item without a title is empty when nothing else was filled in', () =
   expect(isSameApartFromTitle(draft, { ...draft, alerts: [] })).toBe(false)
   const schedule = { ...draft.schedule, endTime: '18:00' }
   expect(isSameApartFromTitle(draft, { ...draft, schedule })).toBe(false)
+})
+
+test('the calendar of a new item', () => {
+  const category = (id: string, kind: Category['kind'], changes: Partial<Category> = {}) =>
+    ({ id, kind, is_visible: true, archived_at: null, ...changes }) as Category
+  const hidden = { is_visible: false }
+  const archived = { archived_at: '2026-12-01T00:00:00Z' }
+  const all = [
+    category('old', 'task', archived),
+    category('t1', 'task', hidden),
+    category('t2', 'task'),
+    category('e1', 'event', hidden),
+    category('e2', 'event'),
+  ]
+  const getId = (kind: 'task' | null, categories = all) => getDefaultCategory(categories, kind)?.id
+  expect(getId(null)).toBe('e2')
+  expect(getId('task')).toBe('t2')
+  // Hidden ones are better than the other kind.
+  expect(getId(null, all.slice(0, 4))).toBe('e1')
+  expect(getId('task', all.slice(0, 2))).toBe('t1')
+  expect(getId(null, all.slice(0, 3))).toBe('t1')
+  // Without a calendar for tasks, as without a wish
+  expect(getId('task', [category('old', 'task', archived), ...all.slice(3)])).toBe('e2')
+  expect(getId('task', [])).toBeUndefined()
 })

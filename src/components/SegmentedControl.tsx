@@ -1,7 +1,8 @@
 interface Props<Option extends string> {
   label: string
   options: readonly Option[]
-  selected: Option
+  /** Null when none of them shows */
+  selected: Option | null
   /** Disabled without it, until the views behind it exist. */
   onSelect?: (option: Option) => void
   /** "touch" keeps the look of the iOS control but gives each segment a 44px high target. */

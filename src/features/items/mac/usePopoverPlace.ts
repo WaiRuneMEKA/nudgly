@@ -1,5 +1,6 @@
-import { useLayoutEffect, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
+  ARROW_SIZE,
   getVisiblePart,
   placePopover,
   type Box,
@@ -55,6 +56,14 @@ function findAnchor(entryId: string, date: LocalDate | null): Box | null {
   return { left, top: bottom - 20, width, height: 16 }
 }
 
+/** The list of Tasks, where rows come and go while an item is open */
+const findTaskList = () => document.querySelector('[data-layout="mac"] [data-task-list]')
+
+/** Beside a row, there is always room for the popover: at worst it covers the end of the row. */
+function leaveRoom({ width, ...box }: Box, popoverWidth: number, right: number): Box {
+  return { ...box, width: Math.min(width, right - popoverWidth - ARROW_SIZE - box.left) }
+}
+
 /**
  * Keeps a popover beside the item in the calendar, wherever that goes. Null until the first place is
  * known. The element has to lie in a frame of the size of the window.
@@ -64,9 +73,13 @@ export function usePopoverPlace(
   entryId: string | null,
   date: LocalDate | null,
   isEnabled: boolean,
+  /** In Tasks, a new item has no row and belongs to the button that adds it. */
+  isNew: boolean,
 ): PopoverPlace | null {
   const [place, setPlace] = useState<PopoverPlace | null>(null)
   const isPlaced = place !== null
+  /** Where its row was last */
+  const lastRow = useRef<Box | null>(null)
   // Beside a day it lies in the panel. It looks for its place again when it comes back.
   if (!isEnabled && isPlaced) setPlace(null)
 
@@ -77,18 +90,39 @@ export function usePopoverPlace(
     const update = () => {
       const frame = element.offsetParent?.getBoundingClientRect()
       if (!frame) return
-      const anchor = entryId === null ? null : findAnchor(entryId, date)
+      const list = findTaskList()
+      const isAdded = isNew && list !== null
+      const width = element.offsetWidth
+      let anchor: Box | null = null
+      if (isAdded) {
+        anchor = document.querySelector('[data-layout="mac"] [data-add]')?.getBoundingClientRect() ?? null
+      } else if (entryId !== null) anchor = findAnchor(entryId, date)
+      if (list && anchor && !isAdded) {
+        anchor = leaveRoom(anchor, width, frame.right - MARGIN)
+        lastRow.current = anchor
+      }
       if (!anchor && mayWait) return
+      // It stays where it is when its row leaves the list.
+      const hasLeft = list !== null && anchor === null
+      if (hasLeft) anchor = lastRow.current
       const next = placePopover(
-        anchor && { ...anchor, left: anchor.left - frame.left, top: anchor.top - frame.top },
-        { width: element.offsetWidth, height: element.offsetHeight },
+        anchor && {
+          left: anchor.left - frame.left,
+          top: anchor.top - frame.top,
+          width: anchor.width,
+          height: anchor.height,
+        },
+        { width, height: element.offsetHeight },
         {
           left: MARGIN,
           top: MARGIN,
           width: frame.width - 2 * MARGIN,
           height: frame.height - 2 * MARGIN,
         },
+        isAdded,
       )
+      // Another row can be there now.
+      if (hasLeft) next.arrowSide = null
       setPlace((before) => (isSame(before, next) ? before : next))
     }
     update()
@@ -101,8 +135,17 @@ export function usePopoverPlace(
     const sizes = new ResizeObserver(update)
     sizes.observe(element)
     if (calendar) sizes.observe(calendar)
+    let animationFrame = 0
+    /** The rows of Tasks move to their places, which changes nothing that can be observed. */
+    const follow = () => {
+      cancelAnimationFrame(animationFrame)
+      update()
+      if (findTaskList()?.getAnimations({ subtree: true }).length) {
+        animationFrame = requestAnimationFrame(follow)
+      }
+    }
     // The calendar draws its items a moment after they change.
-    const changes = new MutationObserver(update)
+    const changes = new MutationObserver(follow)
     if (calendar) {
       changes.observe(calendar, {
         subtree: true,
@@ -117,9 +160,10 @@ export function usePopoverPlace(
       window.clearTimeout(timer)
       sizes.disconnect()
       changes.disconnect()
+      cancelAnimationFrame(animationFrame)
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [popover, entryId, date, isEnabled, isPlaced])
+  }, [popover, entryId, date, isEnabled, isNew, isPlaced])
   return place
 }

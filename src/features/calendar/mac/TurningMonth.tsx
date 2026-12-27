@@ -12,20 +12,21 @@ interface Props {
   size: 'sidebar' | 'panel'
 }
 
+/** What the one in the sidebar shows, for the next page with a sidebar */
+let lastTurned: { from: LocalDate; month: number } | null = null
+
 /** Shows the month of the date, until its own arrows turn it. */
 export function TurningMonth({ date, today, onSelect, size }: Props) {
-  const [turned, setTurned] = useState({
-    from: date,
-    month: getMonthIndex(date),
-  })
+  const isSidebar = size === 'sidebar'
+  const [turned, setTurned] = useState(
+    (isSidebar ? lastTurned : null) ?? { from: date, month: getMonthIndex(date) },
+  )
   const month = turned.from === date ? turned.month : getMonthIndex(date)
   const turn = (step: number) => {
-    setTurned({
-      from: date,
-      month: Math.min(Math.max(month + step, 0), MONTH_COUNT - 1),
-    })
+    const next = { from: date, month: Math.min(Math.max(month + step, 0), MONTH_COUNT - 1) }
+    setTurned(next)
+    if (isSidebar) lastTurned = next
   }
-  const isSidebar = size === 'sidebar'
   const icon = isSidebar ? { size: 20, strokeWidth: 1.5 } : { size: 16, strokeWidth: 2 }
   const arrow = 'flex size-6 items-center justify-center rounded-md text-label-2'
   return (

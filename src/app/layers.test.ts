@@ -61,3 +61,41 @@ test('the way back from an item to the calendar', () => {
   expect(countStepsToCalendar(at('/items/1', at('/search', at('/'))))).toBe(2)
   expect(countStepsToCalendar(at('/items/1'))).toBeNull()
 })
+
+test('Tasks opens on the calendar page of a phone, and replaces it on a Mac', () => {
+  const tasks = at('/tasks', at('/day/2026-12-23'))
+  expect(describe(tasks)).toEqual(['page /day/2026-12-23', 'page /tasks'])
+  expect(describe(tasks, 'mac')).toEqual(['page /tasks'])
+  expect(describe(at('/tasks'))).toEqual(['page /tasks'])
+  expect(describe(at('/tasks'), 'mac')).toEqual(['page /tasks'])
+
+  const edit = at('/items/1/edit', at('/items/1', tasks))
+  expect(describe(edit)).toEqual([
+    'page /day/2026-12-23',
+    'page /tasks',
+    'page /items/1',
+    'sheet /items/1/edit',
+  ])
+  expect(describe(edit, 'mac')).toEqual(['page /tasks', 'popover /items/1/edit'])
+  expect(describe(at('/new', tasks), 'mac')).toEqual(['page /tasks', 'popover /new'])
+  expect(describe(at('/items/1', at('/search', tasks)), 'mac')).toEqual([
+    'page /tasks',
+    'page /search',
+    'popover /items/1',
+  ])
+})
+
+test('Tasks and what is on it stay the same when the window changes between the layouts', () => {
+  const tasks = at('/tasks', at('/'))
+  for (const location of [tasks, at('/new', tasks), at('/items/1', tasks)]) {
+    const phone = getKeys(location, 'phone')
+    expect(getKeys(location, 'mac')).toEqual(phone.slice(1))
+  }
+})
+
+test('the way back from an item on Tasks ends there', () => {
+  const tasks = at('/tasks', at('/day/2026-12-23'))
+  expect(countStepsToCalendar(at('/items/1', tasks))).toBe(1)
+  expect(countStepsToCalendar(at('/items/1/edit', at('/items/1', tasks)))).toBe(2)
+  expect(countStepsToCalendar(tasks)).toBe(0)
+})

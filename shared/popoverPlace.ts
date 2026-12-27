@@ -23,12 +23,14 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 /**
  * Where a popover goes: beside the anchor, on the right when there is room, otherwise above or below it.
- * All of it stays inside the bounds. Without an anchor it lies in the middle.
+ * A button of a toolbar wants it below. All of it stays inside the bounds. Without an anchor it lies in
+ * the middle.
  */
 export function placePopover(
   anchor: Box | null,
   size: { width: number; height: number },
   bounds: Box,
+  isBelowBetter = false,
 ): PopoverPlace {
   const right = bounds.left + bounds.width
   const bottom = bounds.top + bounds.height
@@ -50,7 +52,9 @@ export function placePopover(
   const afterAnchor = anchor.left + anchor.width + ARROW_SIZE
   const beforeAnchor = anchor.left - ARROW_SIZE - size.width
   const isRight = afterAnchor + size.width <= right
-  if (isRight || beforeAnchor >= bounds.left) {
+  const below = anchor.top + anchor.height + ARROW_SIZE
+  const isBelow = below + size.height <= bottom
+  if ((isRight || beforeAnchor >= bounds.left) && !(isBelowBetter && isBelow)) {
     // Closer to the top than to the middle, so that it can grow down.
     const top = fitTop(centerY - Math.min(size.height / 2, 110))
     return {
@@ -61,9 +65,7 @@ export function placePopover(
     }
   }
 
-  const below = anchor.top + anchor.height + ARROW_SIZE
   const above = anchor.top - ARROW_SIZE - size.height
-  const isBelow = below + size.height <= bottom
   if (!isBelow && above < bounds.top) return middle
   const left = fitLeft(centerX - size.width / 2)
   return {

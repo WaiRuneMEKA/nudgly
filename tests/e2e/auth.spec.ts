@@ -42,11 +42,11 @@ test('a deep link opens after logging in, and a reload keeps the session', async
   await mockSupabase(page)
   await page.goto('/tasks?from=notification')
   await logIn(page)
-  await expect(page.getByText('No Tasks')).toBeVisible()
+  await expect(page.getByText('Someday')).toBeVisible()
   await expect(page).toHaveURL('/tasks?from=notification')
 
   await page.reload()
-  await expect(page.getByText('No Tasks')).toBeVisible()
+  await expect(page.getByText('Someday')).toBeVisible()
 })
 
 test('Sign Out returns to the login page for good', async ({ page }) => {

@@ -131,7 +131,7 @@ test.describe('service worker', () => {
     await expect(request.get(origin)).rejects.toThrow()
 
     await page.goto(`${origin}/tasks`)
-    await expect(page.getByText('No Tasks')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
     await page.goto(origin)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 
@@ -249,7 +249,6 @@ test.describe('service worker', () => {
 
     await page.goto(`${origin}/tasks`)
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
-    await expect(page.getByText('No Tasks')).toBeVisible()
     await expect(page).toHaveURL(`${origin}/tasks`)
   })
 

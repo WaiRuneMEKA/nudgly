@@ -11,6 +11,7 @@ import { useLayer } from '../../../app/layers'
 import { isComposing } from '../../../lib/composition'
 import {
   closeOpenItemFor,
+  findEntryElements,
   ITEM_VIEW,
   setItemCloser,
   setOpenItem,
@@ -74,8 +75,18 @@ function useClosing(entryId: string | null, handlers: Handlers) {
       const link = target instanceof Element && target.closest<HTMLElement>('a[href]')
       if (!link || isInView(target) || button !== 0) return
       if (metaKey || ctrlKey || shiftKey || altKey) return
+      const clickedId = getEntryId(target)
+      if (clickedId != null && clickedId === latest.current.entryId) {
+        // A row of Tasks that is open already
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       const isWaiting = closeOpenItemFor(() => {
-        link.click()
+        // The row can be another element after the item was saved, such as in another group.
+        const row = clickedId != null && !link.isConnected ? findEntryElements(clickedId)[0] : null
+        const target = row === null ? link : row?.querySelector<HTMLElement>('a')
+        target?.click()
       })
       if (!isWaiting) return
       event.preventDefault()
@@ -121,6 +132,8 @@ interface Props extends Handlers {
   label: string
   /** Has to stay the same object until something changes. */
   openItem: OpenItem
+  /** Not saved yet, so only the calendar can show where it will be. */
+  isNew?: boolean
   children: ReactNode
 }
 
@@ -128,7 +141,7 @@ interface Props extends Handlers {
  * An item beside its place in the calendar, or in the panel beside a day. It is not modal: the calendar
  * stays in use, and a click there closes this first.
  */
-export function ItemView({ label, openItem, children, ...handlers }: Props) {
+export function ItemView({ label, openItem, isNew = false, children, ...handlers }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const panel = useItemPanel()
   const place = usePopoverPlace(
@@ -136,6 +149,7 @@ export function ItemView({ label, openItem, children, ...handlers }: Props) {
     openItem.entryId,
     openItem.days?.first ?? null,
     panel === null,
+    isNew,
   )
   useClosing(openItem.entryId, handlers)
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { getLocalDate } from '../../../shared/localTime'
-import { readNewItemQuery } from '../../../shared/newItemTimes'
+import { readNewItemKind, readNewItemQuery } from '../../../shared/newItemTimes'
 import { useLayer } from '../../app/layers'
 import { useLayout } from '../../app/useLayout'
 import { LoadingText } from '../../components/LoadingText'
@@ -19,17 +19,11 @@ import { WaitingItem } from './WaitingItem'
 import {
   createDraft,
   describeKeptTexts,
+  getDefaultCategory,
   getDefaultTitle,
   readDraft,
   type FormContext,
 } from './draft'
-
-/** An event, because that is what a calendar is for, in the first calendar that shows it. */
-function getDefaultCategory(categories: readonly Category[]): Category | undefined {
-  const active = categories.filter(({ archived_at }) => archived_at === null)
-  const events = active.filter(({ kind }) => kind === 'event')
-  return events.find(({ is_visible }) => is_visible) ?? events[0] ?? active[0]
-}
 
 interface EditorProps {
   item: ItemWithDetails | null
@@ -55,7 +49,7 @@ function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: 
     if (item) return { ...start, context, initial: readDraft(item, context) }
     const times = readNewItemQuery(params)
     const day = times?.date ?? getLocalDate(context.now, context.timezone)
-    const category = getDefaultCategory(categories)
+    const category = getDefaultCategory(categories, readNewItemKind(params))
     // On a Mac, it is in the calendar at once and needs a name there.
     const title = layout === 'mac' ? getDefaultTitle(category?.kind ?? 'event') : ''
     return { ...start, context, initial: createDraft(category, day, context, times, title) }
@@ -134,6 +128,7 @@ export function ItemEditor({ id, onChangedChange }: Props) {
       />
     )
   }
+  const newTitle = getDefaultTitle(readNewItemKind(params) ?? 'event')
   const text = (
     <LoadingText
       isLoading={isLoading || isMoving}
@@ -148,7 +143,7 @@ export function ItemEditor({ id, onChangedChange }: Props) {
   if (files && layout === 'mac') return <files.MessagePopover>{text}</files.MessagePopover>
   return (
     <SheetPage
-      title={id === undefined ? 'New Event' : 'Edit'}
+      title={id === undefined ? newTitle : 'Edit'}
       start={<SheetButton onClick={close}>Cancel</SheetButton>}
     >
       {text}

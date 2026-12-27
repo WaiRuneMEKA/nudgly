@@ -1,17 +1,6 @@
 import { Check } from 'lucide-react'
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ComponentType,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react'
-import { prefersReducedMotion, startScene } from '../lib/motion'
-import { useExitMotion } from '../lib/useExitMotion'
+import { useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent } from 'react'
+import { MenuPanel } from './MenuPanel'
 import type { ViewIconProps } from './viewIcons'
 
 export interface ViewOption<View extends string> {
@@ -28,31 +17,6 @@ interface Props<View extends string> {
   onSelect: (view: View) => void
   /** For a page that replaces everything after a choice, so that the focus is not lost. */
   startsFocused?: boolean
-}
-
-const SMALL = { transform: 'scale(0.2)', opacity: 0 }
-const FULL = { transform: 'scale(1)', opacity: 1 }
-const EXIT = { keyframes: [FULL, SMALL], options: { duration: 250 } }
-
-/** Grows out of its button, and goes back into it. */
-function MenuPanel(props: ComponentProps<'ul'> & { ref: RefObject<HTMLUListElement | null> }) {
-  const { ref } = props
-  useExitMotion(ref, EXIT)
-  useLayoutEffect(() => {
-    if (!ref.current || prefersReducedMotion()) return
-    const scene = startScene()
-    scene.animate(ref.current, [SMALL, FULL], { duration: 350 })
-    scene.play()
-    return scene.finish
-  }, [ref])
-  return (
-    <ul
-      {...props}
-      role="menu"
-      aria-label="View"
-      className="absolute top-11 -right-[11px] z-40 w-[min(250px,calc(100vw-125px))] origin-[calc(100%-33px)_-22px] animate-appear overflow-hidden rounded-[13px] bg-menu shadow-menu backdrop-blur-xl [&>*+*]:hairline-t"
-    />
-  )
 }
 
 /** The button that shows the current view, and its menu, as in the iOS calendar. */
@@ -134,7 +98,13 @@ export function ViewMenu<View extends string>({
         )}
       </button>
       {isOpen && (
-        <MenuPanel ref={menu} id={id} onKeyDown={handleKey}>
+        <MenuPanel
+          ref={menu}
+          id={id}
+          aria-label="View"
+          onKeyDown={handleKey}
+          className="w-[min(250px,calc(100vw-125px))] overflow-hidden"
+        >
           {options.map(({ view, label, icon: Icon, isApart }) => (
             <li
               key={view}

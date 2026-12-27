@@ -1,7 +1,7 @@
 import type { Category } from './categories'
 import type { ItemWithDetails } from './items'
 
-/** An item with the color of its calendar. */
+/** An item with the color of its calendar, which can also be one that is switched off. */
 export type VisibleItem = ItemWithDetails & { color: string }
 
 const UNKNOWN_COLOR = '#8E8E93'
@@ -22,6 +22,15 @@ function withColor(item: ItemWithDetails, color = UNKNOWN_COLOR): VisibleItem {
   const visible = { ...item, color }
   known.set(item, visible)
   return visible
+}
+
+/** The items of all calendars. */
+export function getAllItems(
+  items: readonly ItemWithDetails[],
+  categories: readonly Category[],
+): VisibleItem[] {
+  const colors = new Map(categories.map(({ id, color }) => [id, color]))
+  return items.map((item) => withColor(item, colors.get(item.category_id)))
 }
 
 /**

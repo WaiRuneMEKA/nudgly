@@ -46,13 +46,22 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   `MacCalendar.tsx` opens it. `openItem.ts` is what the calendar and the open item know about each other.
   A month is one long scroller of all weeks (`useMonthScroll.ts`, `shared/weekGrid.ts`), and
   `useShownDate.ts` decides which day is shown when the address, the scrolling and an open item differ.
+- `src/features/calendar/mac/MacShell.tsx`: the sidebar, toolbar and messages around the calendar and around
+  Tasks on a Mac. `useMacPage.ts` has what both do with open items and shortcuts. Each page draws its own
+  shell, so what has to survive the change (sidebar, highlighted calendar, last day) lives outside of React.
+- `src/features/tasks/`: the Tasks page. `useTaskList.ts` holds the list for both layouts, `TasksPage.tsx`
+  draws it on a phone and `MacTasks.tsx` on a Mac. The rules for groups, order, filters and counts are in
+  `shared/taskList.ts`, and `shared/keptTasks.ts` keeps a ticked row in its place for a moment. How the list
+  is sorted and filtered is stored on the device (`taskPreferences.ts`) and removed at the end of the session.
 - `src/features/items/`: details and the add/edit form. `draft.ts` turns an item into what the form holds
   and back into what `save_item` gets. The rules for dates and alerts are in `shared/schedule.ts` and
   `shared/alertChoices.ts`. `useItemForm.ts` holds the form and saves it for both layouts: `ItemSheet.tsx`
   draws it on a phone, and `mac/ItemPopover.tsx` beside the item on a Mac, or in the panel of a day.
 - `src/components/`: UI used by several features. Every short message uses `useNotices()` and `NoticeBar`.
 - `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data.
-  Pages get it from `useCalendarData()`, and the Supabase client for mutations from `useAppClient()`.
+  Pages get it from `useCalendarData()`: `items` without those of hidden calendars, and `allItems` with them,
+  marked `isHidden`, for Tasks and its badge only. The Supabase client for mutations comes from
+  `useAppClient()`.
 - `src/lib/`: browser helpers, including `appUpdater.ts` (service worker registration and updates)
 - `src/styles/tokens.css`: design tokens for light and dark, exposed to Tailwind in `index.css`
 - `src/app/backend.ts`: creates everything that talks to Supabase
@@ -128,6 +137,9 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - A version from another device goes into the open form with `reset`, never with a new `key`: the focus, the
   cursor and the open fields stay. Where a button goes away, the focus moves to what it has opened.
 - Ask `isComposing()` before Return or Escape does something, and ignore `event.repeat` for Return.
+- Tasks shows the tasks of hidden calendars faded and counts them apart, in the groups and in the badge.
+- Every row of Tasks has the same `data-entry` as in the calendar. Its popover stays where it is when the row
+  leaves the list, and a new task opens at the Add button (`usePopoverPlace.ts`).
 - A shortcut that comes before the page of the new address is drawn waits for it, except for Delete.
 - FullCalendar only draws. It gets local times as if they were UTC, and `shared/calendarBlocks.ts` turns
   items into blocks and drags into schedules. Use `@fullcalendar/react` 7 only: no v6 packages, no premium

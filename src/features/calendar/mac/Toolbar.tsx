@@ -1,10 +1,9 @@
 import { ChevronLeft, ChevronRight, PanelLeft, Plus, Search, Settings } from 'lucide-react'
-import { Link } from 'react-router'
 import { getViewTitle, VIEWS, type View } from '../../../../shared/calendarViews'
 import type { LocalDate } from '../../../../shared/localTime'
 import { LayerLink } from '../../../components/LayerLink'
 import { SegmentedControl } from '../../../components/SegmentedControl'
-import { getNewItemPath } from '../paths'
+import { TasksLabel } from '../../tasks/TasksLabel'
 
 const NAMES = {
   day: 'Day',
@@ -32,16 +31,21 @@ export function SidebarButton({ isOpen, onToggle }: { isOpen: boolean; onToggle:
 }
 
 interface ToolbarProps {
-  view: View
-  date: LocalDate
+  /** Null while Tasks shows */
+  view: View | null
+  /** The form for a new item */
+  addPath: string
   isSidebarOpen: boolean
   onSelectView: (view: View) => void
 }
 
-export function Toolbar({ view, date, isSidebarOpen, onSelectView }: ToolbarProps) {
+export function Toolbar({ view, addPath, isSidebarOpen, onSelectView }: ToolbarProps) {
+  const isTasks = view === null
   return (
+    // The views are in the middle, unless the badges need that room.
     <div
-      className={`relative z-10 grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 pr-3 ${isSidebarOpen ? 'pl-3' : 'pl-12'}`}
+      data-toolbar
+      className={`relative z-10 grid h-13 shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] items-center gap-3 pr-3 ${isSidebarOpen ? 'pl-3' : 'pl-12'}`}
     >
       <div className="flex items-center gap-1.5">
         {!isSidebarOpen && (
@@ -50,22 +54,36 @@ export function Toolbar({ view, date, isSidebarOpen, onSelectView }: ToolbarProp
           </LayerLink>
         )}
         <LayerLink
-          to={getNewItemPath(date)}
+          to={addPath}
           aria-label="Add"
+          data-add
           className={`${ICON_BUTTON} bg-control`}
         >
           <Plus aria-hidden size={18} strokeWidth={1.75} />
         </LayerLink>
-        <Link to="/tasks" className="flex h-7 items-center rounded-md bg-control px-3">
-          Tasks
-        </Link>
+        <LayerLink
+          to="/tasks"
+          aria-current={isTasks ? 'page' : undefined}
+          onClick={(event) => {
+            // It is there already.
+            if (isTasks) event.preventDefault()
+          }}
+          className="flex h-7 shrink-0 rounded-md bg-control p-0.5"
+        >
+          <span
+            className={`flex min-w-14 items-center justify-center rounded-[5px] px-2.5 ${isTasks ? 'bg-control-selected font-semibold' : ''}`}
+          >
+            <TasksLabel place="after" />
+          </span>
+        </LayerLink>
       </div>
       <SegmentedControl
         label="View"
         options={LABELS}
-        selected={NAMES[view]}
+        selected={isTasks ? null : NAMES[view]}
         onSelect={(label) => {
-          onSelectView(VIEWS.find((name) => NAMES[name] === label) ?? view)
+          const next = VIEWS.find((name) => NAMES[name] === label)
+          if (next) onSelectView(next)
         }}
         size="compact"
       />

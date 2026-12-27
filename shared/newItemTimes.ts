@@ -52,6 +52,14 @@ export function readNewItemQuery(params: URLSearchParams): NewItemTimes | null {
   }
 }
 
+/** The address of the form for a new task. The day is the one on which it is opened. */
+export const NEW_TASK_PATH = '/new?kind=task'
+
+/** What a new item should be. Without an answer, the form decides. Times can be in the same address. */
+export function readNewItemKind(params: URLSearchParams): 'task' | null {
+  return params.get('kind') === 'task' ? 'task' : null
+}
+
 /** The half hour that a place in the timeline belongs to. */
 export function getHalfHour(local: LocalMs): NewItemTimes {
   const minutes = Math.floor(getMinutes(local) / 30) * 30

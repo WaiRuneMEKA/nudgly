@@ -16,14 +16,15 @@ const LAST_DATE = '2199-12-31'
 const isOpen = (occurrence: Occurrence) => occurrence.completedAt === null
 
 /** Looks ahead in steps that get longer, because a series can repeat every day or every 8 years. */
-function findNextOpen(
+function findNext(
   item: ScheduledItem,
   states: readonly OccurrenceState[],
   from: string,
+  matches: (occurrence: DatedOccurrence) => boolean,
 ): DatedOccurrence | undefined {
   for (let start = from, days = 35; start <= LAST_DATE; days *= 4) {
     const end = addDays(start, days)
-    const next = getOccurrencesByDate(item, states, start, end).find(isOpen)
+    const next = getOccurrencesByDate(item, states, start, end).find(matches)
     if (next) return next
     start = addDays(end, 1)
   }
@@ -58,6 +59,27 @@ export function getToDoOccurrences(
   )
   const next =
     open.find(({ time }) => !isOverdue(time, now, timezone)) ??
-    findNextOpen(item, states, addDays(today, 3))
+    findNext(item, states, addDays(today, 3), isOpen)
   return next ? [...overdue, next] : overdue
+}
+
+/**
+ * The next occurrence of an event that has not started yet, if there is one. An all-day event still
+ * counts on its first day.
+ */
+export function getUpcomingOccurrence(
+  item: ScheduledItem,
+  states: readonly OccurrenceState[],
+  now: Date,
+  timezone: string,
+): DatedOccurrence | undefined {
+  if (item.kind !== 'event') return undefined
+  const today = getLocalDate(now, timezone)
+  const isUpcoming = ({ time }: DatedOccurrence) =>
+    time.allDay ? time.startDate >= today : time.start > now
+  if (item.rrule === null) {
+    return getOccurrencesByDate(item, states, '0000-01-01', LAST_DATE).find(isUpcoming)
+  }
+  // Dates in the timezone of the item can differ by a day or two from those on the screen.
+  return findNext(item, states, addDays(today, -2), isUpcoming)
 }

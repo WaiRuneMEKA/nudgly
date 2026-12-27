@@ -261,7 +261,9 @@ test('year', async ({ page }) => {
 
   await scrollBy(page, '.overflow-y-auto', 0, 690)
   await expect(page).toHaveURL('/year/2027')
-  await page.getByRole('link', { name: 'March 2027' }).click()
+  // When Playwright cannot click at first, it scrolls before it tries again, wherever the month is. That
+  // is far enough to change the year.
+  await page.getByRole('link', { name: 'March 2027' }).click({ scroll: 'none' })
   await expect(page).toHaveURL('/month/2027-03-01')
   await expect(title(page)).toHaveText('March')
   await page.goBack()

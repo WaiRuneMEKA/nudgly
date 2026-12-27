@@ -7,6 +7,11 @@ import type { VisibleItem } from './visibleItems'
 export interface CalendarData {
   /** Of the calendars that are switched on. Empty until isReady. */
   items: readonly VisibleItem[]
+  /**
+   * Also those of calendars that are switched off, which only the Tasks page shows. An item is the same
+   * object in both lists. Empty until isReady.
+   */
+  allItems: readonly VisibleItem[]
   /** All of them, also those that are switched off. Empty until isReady. */
   categories: readonly Category[]
   /** False until the calendar was loaded once. No items must then not look like a free day. */

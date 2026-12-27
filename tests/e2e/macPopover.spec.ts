@@ -1651,6 +1651,16 @@ test.describe('dragging', () => {
     await page.mouse.up()
   }
 
+  /**
+   * After its first move, the exam begins later than the rowing, which then takes the place on the left.
+   * Until that is drawn, the mouse would go down on the wrong item.
+   */
+  const waitForColumns = async (page: Page) => {
+    const getLeft = async (number: number) =>
+      (await entry(page, number).first().boundingBox())?.x ?? NaN
+    await expect.poll(async () => (await getLeft(EXAM)) > (await getLeft(ROWING))).toBe(true)
+  }
+
   test('the open item closes it, and editing starts from the new time', async ({ page }) => {
     const { tables } = await open(page, WEEK)
     await openItem(page, EXAM)
@@ -1658,6 +1668,7 @@ test.describe('dragging', () => {
     await expect(popover(page)).toHaveCount(0)
     await expect(entry(page, EXAM).first()).toContainText('10:00')
     await expect.poll(() => getItem(tables, EXAM).rev).toBe(2)
+    await waitForColumns(page)
 
     // The next change waits until the move is saved.
     const release = await holdSaves(page)
@@ -1719,6 +1730,7 @@ test.describe('dragging', () => {
     expect(await asksBeforeUnload(page)).toBe(false)
     await drag(page, EXAM, 60)
     await expect(entry(page, EXAM).first()).toContainText('10:00')
+    await waitForColumns(page)
     await drag(page, EXAM, 60)
     await expect(entry(page, EXAM).first()).toContainText('11:00')
     expect(await asksBeforeUnload(page)).toBe(true)

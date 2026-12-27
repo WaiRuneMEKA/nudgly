@@ -222,3 +222,26 @@ test('a moved item shows its last place at once, and a failure takes it back', a
     expect(getDay()).toBe('2026-12-23')
   })
 })
+
+test('a task of a hidden calendar is only among all items, also with a tap on its way', async () => {
+  completionAnswer = new Promise(() => undefined)
+  tables.categories = [CATEGORY, { id: 'c2', is_visible: false, color: '#FF3B30' }]
+  tables.items = [ITEM, { ...ITEM, id: 'i2', category_id: 'c2' }]
+  renderData()
+  await screen.findByText('ready')
+  expect(data.items.map(({ id }) => id)).toEqual(['i1'])
+  expect(data.allItems.map(({ id, color }) => [id, color])).toEqual([
+    ['i1', '#34C759'],
+    ['i2', '#FF3B30'],
+  ])
+  const [first] = data.allItems
+  expect(data.items[0]).toBe(first)
+
+  act(() => {
+    data.setCompleted({ itemId: 'i2', key: 'single', completed: true })
+  })
+  await waitFor(() => {
+    expect(data.allItems[1]?.states).toMatchObject([{ occurrence_key: 'single' }])
+  })
+  expect(data.allItems[0]).toBe(first)
+})

@@ -45,6 +45,22 @@ export interface FormContext {
   allDayAlertTime: string
 }
 
+/**
+ * The first calendar that shows what a new item should be. Without a wish that is an event, because that
+ * is what a calendar is for, and also when there is no calendar for tasks.
+ */
+export function getDefaultCategory(
+  categories: readonly Category[],
+  kind: 'task' | null,
+): Category | undefined {
+  const active = categories.filter(({ archived_at }) => archived_at === null)
+  const find = (wanted: Category['kind']) => {
+    const fitting = active.filter((category) => category.kind === wanted)
+    return fitting.find(({ is_visible }) => is_visible) ?? fitting[0]
+  }
+  return (kind && find(kind)) ?? find('event') ?? active[0]
+}
+
 export function createDraft(
   category: Category | undefined,
   day: LocalDate,

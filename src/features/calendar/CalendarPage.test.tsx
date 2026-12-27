@@ -14,6 +14,7 @@ const WIDE_QUERY = '(min-width: 1024px)'
 
 const DATA: CalendarData = {
   items: [],
+  allItems: [],
   categories: [],
   isReady: true,
   loadFailed: false,

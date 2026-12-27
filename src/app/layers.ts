@@ -35,6 +35,8 @@ const matches = (paths: string[], { pathname }: Location) =>
 const getKind = (location: Location): 'page' | 'sheet' =>
   matches(SHEETS, location) ? 'sheet' : 'page'
 
+const isTasks = ({ location }: OpenPage) => location.pathname === '/tasks'
+
 /** The calendar stays visible until there is something to search for. */
 export const isSearch = ({ location }: OpenPage) => location.pathname === '/search'
 
@@ -74,13 +76,15 @@ const CALENDAR: Location = { pathname: '/', search: '', hash: '', state: null, k
 
 /**
  * Everything that is open, the page at the bottom first. On a Mac, an item shows beside its place in
- * the calendar, and the details that a phone has below the form are the same thing.
+ * the calendar, and the details that a phone has below the form are the same thing. Tasks has the same
+ * shell as the calendar there, so it replaces what a phone has below it.
  */
 export function getLayers(location: Location, layout: Layout): Layer[] {
   const layers = getOpenPages(location).map((page, index): Layer => ({ ...page, key: String(index) }))
   if (layout === 'phone') return layers
   const top = layers.at(-1)
   const shown = layers
+    .slice(Math.max(0, layers.findLastIndex(isTasks)))
     .filter((layer) => layer === top || !matches(ITEMS, layer.location))
     .map((layer): Layer => (matches(ITEMS, layer.location) ? { ...layer, kind: 'popover' } : layer))
   if (shown[0]?.kind === 'popover') {
@@ -117,7 +121,7 @@ export const LayerContext = createContext<LayerControl>({
 
 export const useLayer = () => useContext(LayerContext)
 
-/** The steps back from an item to the calendar on a Mac, or null when it was opened by its address. */
+/** The steps back from an item to the calendar or Tasks on a Mac, or null when it was opened by its address. */
 export function countStepsToCalendar(location: Location): number | null {
   let steps = 0
   let page = location

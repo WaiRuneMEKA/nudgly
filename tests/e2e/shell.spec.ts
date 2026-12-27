@@ -181,11 +181,16 @@ for (const viewport of [PHONE, MAC]) {
     await page.goto('/')
     await page.getByRole('link', { name: 'Tasks' }).click()
     await expect(page).toHaveURL('/tasks')
-    await expect(page.getByText('No Tasks')).toBeVisible()
+    await expect(page.getByText('Someday')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
-    await page.getByRole('link', { name: 'Calendar' }).click()
-    await expect(page).toHaveURL('/')
+    if (viewport === PHONE) {
+      await page.getByRole('link', { name: 'Calendar' }).click()
+      await expect(page).toHaveURL('/')
+    } else {
+      await page.getByRole('button', { name: 'Month', exact: true }).click()
+      await expect(page).toHaveURL('/month/2026-12-23')
+    }
     await expect(page.getByRole('heading', { name: /^December/ })).toBeVisible()
   })
 }

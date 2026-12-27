@@ -2,6 +2,8 @@ import { expect, test } from 'vitest'
 import {
   getHalfHour,
   getMarkedTimes,
+  NEW_TASK_PATH,
+  readNewItemKind,
   readNewItemQuery,
   toNewItemQuery,
   withTimes,
@@ -46,6 +48,18 @@ test('what makes no sense is left out', () => {
     ...DAY,
     allDay: true,
   })
+})
+
+test('a new item can be asked to be a task', () => {
+  const readKind = (query: string) => readNewItemKind(new URLSearchParams(query))
+  const [, query = ''] = NEW_TASK_PATH.split('?')
+  expect(readKind(query)).toBe('task')
+  expect(read(query)).toBeNull()
+  expect(readKind('')).toBeNull()
+  expect(readKind('kind=event')).toBeNull()
+  expect(readKind(toNewItemQuery(DAY))).toBeNull()
+  expect(readKind('date=2026-12-29&kind=task')).toBe('task')
+  expect(read('date=2026-12-29&kind=task')).toEqual(DAY)
 })
 
 test('a place in the timeline means its half hour', () => {

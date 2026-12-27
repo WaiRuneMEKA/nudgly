@@ -1,6 +1,7 @@
 import type { View } from '../../../shared/calendarViews'
 import { getYear } from '../../../shared/dateNames'
 import type { LocalDate } from '../../../shared/localTime'
+import { isCalendarDate } from '../../../shared/monthGrid'
 import { toNewItemQuery, type NewItemTimes } from '../../../shared/newItemTimes'
 import { SINGLE_KEY } from '../../../shared/recurrence'
 
@@ -18,6 +19,14 @@ const PATHS: Readonly<Record<View, (date: LocalDate) => string>> = {
   year: getYearPath,
 }
 export const getViewPath = (view: View, date: LocalDate) => PATHS[view](date)
+
+/** The day in the address of a calendar page, or null. A year has none, apart from its first one. */
+export function readPathDay(path: string | undefined, today: LocalDate): LocalDate | null {
+  const [, view, text = ''] = path?.split('/') ?? []
+  if (view === 'year') return text === getYear(today) ? null : toDate(`${text}-01-01`)
+  return view === 'day' || view === 'week' || view === 'month' ? toDate(text) : null
+}
+const toDate = (text: string): LocalDate | null => (isCalendarDate(text) ? text : null)
 
 /** The details of an item, or of one occurrence of a series. */
 export const getItemPath = (id: string, key = SINGLE_KEY) =>

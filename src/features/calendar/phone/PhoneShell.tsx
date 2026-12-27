@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useLocation } from 'react-router'
 import { LayerLink } from '../../../components/LayerLink'
 import { NoticeBar, NoticeLine } from '../../../components/NoticeBar'
 import { Reveal } from '../../../components/Reveal'
 import { useCalendarData } from '../../../data/calendarData'
 import { isShownByBrowser } from '../../../lib/browserTransition'
+import { TasksLabel } from '../../tasks/TasksLabel'
 import { playCalendar, rememberCalendar, type CalendarPlace } from './calendarMotion'
 
 /** Says that something did not load or save, or that loading takes long. */
@@ -92,12 +93,13 @@ export function PhoneShell({ place, onToday, children }: Props) {
           >
             Calendars
           </LayerLink>
-          <Link
+          <LayerLink
             to="/tasks"
             className="press -mt-[5px] flex h-[49px] items-center justify-self-end px-[17px] pt-[5px]"
           >
-            Tasks
-          </Link>
+            {/* Up to the text in the middle */}
+            <TasksLabel place="before" className="max-w-[calc(50vw-113px)]" />
+          </LayerLink>
         </nav>
       </div>
     </div>

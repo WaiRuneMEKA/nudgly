@@ -8,10 +8,16 @@ import { TaskCircle } from './ItemIcon'
 export function CompletionButton({
   item,
   occurrence,
+  size = 'touch',
+  onToggle,
 }: {
   item: VisibleItem
   occurrence: Occurrence
+  size?: 'touch' | 'compact'
+  /** Instead of only changing the task */
+  onToggle?: () => void
 }) {
+  const circleSize = size === 'touch' ? 20 : 16
   const { setCompleted } = useCalendarData()
   const isCompleted = occurrence.completedAt !== null
   return (
@@ -21,21 +27,18 @@ export function CompletionButton({
       aria-checked={isCompleted}
       aria-label={`Completed: ${item.title}`}
       onClick={() => {
-        setCompleted({
-          itemId: item.id,
-          key: occurrence.key,
-          completed: !isCompleted,
-        })
+        if (onToggle) onToggle()
+        else setCompleted({ itemId: item.id, key: occurrence.key, completed: !isCompleted })
       }}
       style={getItemStyle(item.color)}
-      className="-ml-3 flex size-11 shrink-0 items-center justify-center"
+      className={`flex shrink-0 items-center justify-center ${size === 'touch' ? '-ml-3 size-11' : '-ml-2 size-8'}`}
     >
       <span className="relative grid">
-        <TaskCircle isCompleted={false} size={20} />
+        <TaskCircle isCompleted={false} size={circleSize} />
         <span
           className={`absolute inset-0 grid transition-[clip-path,opacity] duration-250 ease-out ${isCompleted ? '[clip-path:circle(75%)]' : 'opacity-0 [clip-path:circle(0%)]'}`}
         >
-          <TaskCircle isCompleted size={20} />
+          <TaskCircle isCompleted size={circleSize} />
         </span>
       </span>
     </button>

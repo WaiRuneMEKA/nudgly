@@ -7,12 +7,12 @@ export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.matches('input, textarea, select'))
 
-/** Not one that only fades away */
-const DIALOG = [':is([role=dialog], [role=alertdialog])', 'dialog[open]']
+/** A dialog or a menu, which has keys of its own. Not one that only fades away */
+const DIALOG = [':is([role=dialog], [role=alertdialog], [role=menu])', 'dialog[open]']
   .map((dialog) => `${dialog}:not([data-ghost], [data-ghost] *)`)
   .join()
 
-/** Calls the handler for the keys of the calendar, but never while someone types or a dialog is open. */
+/** Calls the handler for the keys of the calendar, but never while someone types or a dialog or a menu is open. */
 export function useShortcuts(isEnabled: boolean, onShortcut: (shortcut: Shortcut) => void) {
   const latest = useRef(onShortcut)
   // Before the page is painted, so that no key or swipe meets the last one.

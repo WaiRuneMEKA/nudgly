@@ -9,7 +9,7 @@ import { SAVE_FAILED } from './errors'
 import { useMovedItems, useMoveGuard, useMoveItem } from './itemMoves'
 import { setCompletedMutation, useItems, type Completion } from './items'
 import { bootstrapMutation, settingsQuery } from './settings'
-import { getVisibleItems } from './visibleItems'
+import { getAllItems, getVisibleItems } from './visibleItems'
 
 function CalendarLoader({ children }: { children: ReactNode }) {
   const client = useAppClient()
@@ -38,9 +38,14 @@ function CalendarLoader({ children }: { children: ReactNode }) {
     () => (items && categories ? getVisibleItems(items, categories) : null),
     [items, categories],
   )
+  const allItems = useMemo(
+    () => (items && categories ? getAllItems(items, categories) : null),
+    [items, categories],
+  )
   const queries = [settings, categoriesQuery, itemsQuery]
   const value = {
     items: visibleItems ?? [],
+    allItems: allItems ?? [],
     categories: categories ?? [],
     isReady: visibleItems !== null,
     loadFailed: bootstrap.isError || queries.some((query) => query.isError && !query.isFetching),

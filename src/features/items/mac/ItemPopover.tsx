@@ -434,6 +434,7 @@ export function ItemPopover({ form, latest }: Props) {
       <ItemView
         label={isNew ? `New ${kind}` : `${kind} Details`}
         openItem={openItem}
+        isNew={isNew}
         onClose={() => {
           finish('outside')
         }}

@@ -117,7 +117,7 @@ test('tapping a notification routes the open window without a reload', async ({
 
   await tap('/tasks')
   await expect(page).toHaveURL('/tasks')
-  await expect(page.getByText('No Tasks')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
 
   await tap('https://example.com/tasks')
   await expect(page).toHaveURL('/')

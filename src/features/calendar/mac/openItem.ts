@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { LocalDate } from '../../../../shared/localTime'
 import type { VisibleItem } from '../../../data/visibleItems'
 
-/** The item that is open on a Mac, in a popover or in the panel beside a day. */
+/** The item that is open on a Mac, on the calendar or on Tasks, in a popover or in the panel beside a day. */
 export interface OpenItem {
   /** As in data-entry, or null while it loads */
   entryId: string | null
@@ -89,11 +89,11 @@ export const getClickedAt = () => clickedAt
 /** The attribute of what an item shows, in a popover or in the panel. Clicks on it are not outside. */
 export const ITEM_VIEW = 'data-item-view'
 
-/** The elements of an entry in the calendar that can be seen. */
+/** The elements of an entry in the calendar or in Tasks that can be seen, and not one that fades away. */
 export const findEntryElements = (entryId: string): HTMLElement[] =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      `[data-layout="mac"] [data-entry="${entryId}"]`,
+      `[data-layout="mac"] [data-entry="${entryId}"]:not([data-ghost], [data-ghost] *)`,
     ),
   ].filter((element) => {
     const { width, height } = element.getBoundingClientRect()
