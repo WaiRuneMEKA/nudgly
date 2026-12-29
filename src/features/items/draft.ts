@@ -8,6 +8,15 @@ import {
   uniqueAlerts,
 } from '../../../shared/alertChoices'
 import type { LocalDate } from '../../../shared/localTime'
+import {
+  hasValidRepeatEnd,
+  isSameRepeat,
+  moveRepeat,
+  NO_REPEAT,
+  readRepeat,
+  toStoredRule,
+  type Repeat,
+} from '../../../shared/repeatChoices'
 import { withTimes, type NewItemTimes } from '../../../shared/newItemTimes'
 import {
   createSchedule,
@@ -33,7 +42,10 @@ export interface ItemDraft {
   priority: number
   url: string
   notes: string
+  /** Of the occurrence, when it is one of a series */
   schedule: Schedule
+  /** NO_REPEAT for a task without a date. Its weekdays always include the one of the start. */
+  repeat: Repeat
   /** Also those that do not fit the schedule now. */
   alerts: Reminder[]
 }
@@ -80,6 +92,7 @@ export function createDraft(
     url: '',
     notes: '',
     schedule,
+    repeat: NO_REPEAT,
     alerts: getDefaultAlerts(
       category?.default_minutes_before ?? [],
       getScheduleType(schedule),
@@ -88,8 +101,10 @@ export function createDraft(
   }
 }
 
+/** For an occurrence of a series, the item is the one of getOccurrenceItem(). */
 export function readDraft(item: ItemWithDetails, { now, timezone }: FormContext): ItemDraft {
   const { category_id, title, location, course, priority, url, notes, reminders } = item
+  const schedule = readSchedule(item, now, timezone)
   return {
     categoryId: category_id,
     title,
@@ -98,7 +113,8 @@ export function readDraft(item: ItemWithDetails, { now, timezone }: FormContext)
     priority,
     url,
     notes,
-    schedule: readSchedule(item, now, timezone),
+    schedule,
+    repeat: readRepeat(item, schedule.startDate),
     alerts: sortAlerts(
       reminders.map(({ type, minutes_before, days_before, at_time, remind_at }) => ({
         type,
@@ -126,7 +142,7 @@ const text = ({ label, max, clean }: (typeof TEXTS)[keyof typeof TEXTS]) =>
   })
 
 export function createDraftSchema(timezone: string, original?: Original) {
-  return z.object({
+  const draft = z.object({
     categoryId: z.string().min(1),
     title: text(TEXTS.title).refine((value) => value.trim() !== ''),
     location: text(TEXTS.location),
@@ -142,7 +158,14 @@ export function createDraftSchema(timezone: string, original?: Original) {
         error: 'The end must be after the start.',
       })
       .refine(isInItemRange, { error: 'Choose a date between 1900 and 2199.' }),
+    repeat: z.custom<Repeat>(),
     alerts: z.custom<Reminder[]>(),
+  })
+  return draft.refine(({ repeat, schedule }) => hasValidRepeatEnd(repeat, schedule.startDate), {
+    path: ['repeat'],
+    error: 'The repeating must not end before the start.',
+    // Also while something else is wrong, such as a missing title
+    when: () => true,
   }) satisfies z.ZodType<ItemDraft>
 }
 
@@ -150,24 +173,45 @@ export function createDraftSchema(timezone: string, original?: Original) {
 export const getDefaultTitle = (kind: Schedule['kind']) =>
   kind === 'task' ? 'New Task' : 'New Event'
 
+/** Whether the item is one of a series, or becomes one. */
+export const repeats = ({ repeat }: Pick<ItemDraft, 'repeat'>) => repeat.choice !== 'never'
+
+/**
+ * Whether the user changed how often it repeats or when that ends. Then only all future occurrences can be
+ * saved. Weekdays that moved together with the start do not count.
+ */
+export const isRepeatChanged = (initial: ItemDraft, draft: ItemDraft) =>
+  !isSameRepeat(
+    draft.repeat,
+    moveRepeat(initial.repeat, initial.schedule.startDate, draft.schedule.startDate),
+  )
+
 /** Whether both mean the same, apart from the title. */
 export function isSameApartFromTitle(a: ItemDraft, b: ItemDraft): boolean {
-  const toKeys = ({ alerts, schedule }: ItemDraft) =>
-    getFittingAlerts(alerts, schedule).map(getAlertKey).sort().join()
+  const toKeys = (draft: ItemDraft) =>
+    getFittingAlerts(draft.alerts, draft.schedule, repeats(draft)).map(getAlertKey).sort().join()
   return (
     (['categoryId', 'location', 'course', 'priority', 'url', 'notes'] as const).every(
       (name) => a[name] === b[name],
     ) &&
     isSameSchedule(a.schedule, b.schedule) &&
+    isSameRepeat(a.repeat, b.repeat) &&
     toKeys(a) === toKeys(b)
   )
 }
 
 /**
  * What is saved. With the original, dates and times that the user did not change stay exactly as they
- * were, and the timezone too. An item from another timezone would move otherwise.
+ * were, and the timezone too. An item from another timezone would move otherwise. The rule counts in the
+ * timezone that is saved with it.
  */
 export function toFields(draft: ItemDraft, timezone: string, original?: Original): Fields {
+  const { schedule, repeat } = draft
+  const columns = toScheduleColumns(schedule, timezone, original)
+  const isStored =
+    original !== undefined &&
+    isSameSchedule(schedule, original.schedule) &&
+    isSameRepeat(repeat, readRepeat(original.item, original.schedule.startDate))
   return {
     category_id: draft.categoryId,
     title: TEXTS.title.clean(draft.title),
@@ -176,10 +220,9 @@ export function toFields(draft: ItemDraft, timezone: string, original?: Original
     priority: draft.priority,
     url: draft.url.trim() === '' ? '' : (toWebUrl(draft.url) ?? ''),
     notes: TEXTS.notes.clean(draft.notes),
-    // Series cannot be edited yet.
-    rrule: null,
-    reminders: uniqueAlerts(getFittingAlerts(draft.alerts, draft.schedule)),
-    ...toScheduleColumns(draft.schedule, timezone, original),
+    rrule: isStored ? original.item.rrule : toStoredRule(repeat, columns, schedule.startDate),
+    reminders: uniqueAlerts(getFittingAlerts(draft.alerts, schedule, repeats(draft))),
+    ...columns,
   }
 }
 

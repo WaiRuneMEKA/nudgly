@@ -104,6 +104,8 @@ export interface PullDown {
 
 export interface LayerControl {
   isTop: boolean
+  /** Also below an open item of a Mac, but not below a page or a sheet */
+  isUsable: boolean
   /**
    * Goes back to the page below. Does nothing and returns false when this layer is not on top any more,
    * for example after waiting for an answer.
@@ -115,6 +117,7 @@ export interface LayerControl {
 
 export const LayerContext = createContext<LayerControl>({
   isTop: true,
+  isUsable: true,
   close: () => false,
   pullDownRef: { current: null },
 })
@@ -167,6 +170,12 @@ export function useStateOnTop(): LayerState {
 /** The pathname of the page below, when this one was opened from it. */
 export function useBelow(): string | undefined {
   return getState(useLocation())?.below.pathname
+}
+
+/** Whether closing this page goes back in the history to the calendar. */
+export function useIsOnCalendar(): boolean {
+  const state = getState(useLocation())
+  return state !== null && matches(CALENDARS, state.below)
 }
 
 /** For the pages inside one sheet, such as the editor of a calendar in the list of calendars. */

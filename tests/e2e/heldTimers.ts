@@ -2,13 +2,14 @@ import type { Page } from '@playwright/test'
 
 declare global {
   interface Window {
-    fireHeldTimers: () => number
+    getHeldTimers: () => number[]
+    fireHeldTimers: (ids?: number[]) => number
   }
 }
 
 /**
  * Timers of one length wait until `window.fireHeldTimers()` is called, which returns how many there
- * were. So a test decides what comes first, and not the speed of the machine.
+ * were. It can also fire only some of them. So a test decides what comes first, and not the speed of the machine.
  */
 export const holdTimers = (page: Page, held: number) =>
   page.addInitScript((held) => {
@@ -28,9 +29,10 @@ export const holdTimers = (page: Page, held: number) =>
       clearTimeout(id?: number) {
         if (id === undefined || !timers.delete(id)) clearTimeout(id)
       },
-      fireHeldTimers() {
-        const runs = [...timers.values()]
-        timers.clear()
+      getHeldTimers: () => [...timers.keys()],
+      fireHeldTimers(ids = [...timers.keys()]) {
+        const runs = ids.flatMap((id) => timers.get(id) ?? [])
+        for (const id of ids) timers.delete(id)
         for (const run of runs) run()
         return runs.length
       },

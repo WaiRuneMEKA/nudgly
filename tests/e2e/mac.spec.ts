@@ -309,7 +309,7 @@ test.describe('shortcuts', () => {
     await expect(page.getByRole('main')).toContainText(/Tue\s*29/)
     await page.keyboard.press('d')
     await expect(heading(page)).toHaveText('December 29, 2026')
-    await page.keyboard.press('t')
+    await page.keyboard.press('h')
     await expect(heading(page)).toHaveText('December 23, 2026')
     await expect(page).toHaveURL('/day/2026-12-23')
     await page.keyboard.press('y')
@@ -625,11 +625,8 @@ test.describe('dragging', () => {
     await expect(page).toHaveURL('/month/2026-12-29')
   })
 
-  test('series stay, and tasks have no edges', async ({ page }) => {
-    const { requests } = await open(page, '/month/2026-12-23')
-    const width = await getDayWidth(page, '2026-12-30')
-    await drag(page, await getCenter(entry(page, 1).first()), { x: width })
-    await page.goto('/week/2026-12-29')
+  test('tasks have no edges', async ({ page }) => {
+    const { requests } = await open(page, '/week/2026-12-29')
     const poster = await getBox(entry(page, 12))
     await drag(page, { x: poster.x + 80, y: poster.y + poster.height + 6 }, { y: 0 })
     expect(requests).not.toContain('POST /rest/v1/rpc/save_item')

@@ -145,15 +145,16 @@ const isDoubleTap = (first: Tap, second: Tap) =>
 interface ControlsProps {
   layerKey: string
   isTop: boolean
+  isUsable: boolean
   onClose: (key: string) => boolean
   children: ReactNode
 }
 
-function LayerControls({ layerKey, isTop, onClose, children }: ControlsProps) {
+function LayerControls({ layerKey, isTop, isUsable, onClose, children }: ControlsProps) {
   const pullDownRef: RefObject<PullDown | null> = useRef(null)
   const control = useMemo(
-    () => ({ isTop, close: () => onClose(layerKey), pullDownRef }),
-    [isTop, onClose, layerKey],
+    () => ({ isTop, isUsable, close: () => onClose(layerKey), pullDownRef }),
+    [isTop, isUsable, onClose, layerKey],
   )
   return <LayerContext value={control}>{children}</LayerContext>
 }
@@ -268,11 +269,17 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
         const isTop = layer === top
         const above = layers.slice(index + 1)
         const isBesidePopover = above.at(-1)?.kind === 'popover'
+        const isUsable =
+          isTop ||
+          (isBesidePopover &&
+            !isSearch(layer) &&
+            above.every((other) => other.kind === 'popover' || isSearch(other)))
         return (
           <LayerControls
             key={layer.key}
             layerKey={layer.location.key}
             isTop={isTop}
+            isUsable={isUsable}
             onClose={closeLayer}
           >
             <Frame
@@ -285,12 +292,7 @@ export function LayerStack({ routes }: { routes: RouteObject[] }) {
                 // The calendar shows where the item is.
                 (isBesidePopover && isSearch(layer))
               }
-              isUsable={
-                isTop ||
-                (isBesidePopover &&
-                  !isSearch(layer) &&
-                  above.every((other) => other.kind === 'popover' || isSearch(other)))
-              }
+              isUsable={isUsable}
             >
               <Suspense fallback={layer.kind === 'popover' && <WaitingPopover />}>
                 <Pages routes={routes} layer={layer} />

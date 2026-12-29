@@ -95,7 +95,7 @@ function moveSchedule(schedule: Schedule, before: Block, after: Drag['after']): 
 }
 
 const toMs = (time: string | null) => (time === null ? null : Date.parse(time))
-const isSameTime = (a: Omit<ScheduleColumns, 'timezone'>, b: Omit<ScheduleColumns, 'timezone'>) =>
+export const isSameTime = (a: Omit<ScheduleColumns, 'timezone'>, b: Omit<ScheduleColumns, 'timezone'>) =>
   a.all_day === b.all_day &&
   a.start_date === b.start_date &&
   a.end_date === b.end_date &&

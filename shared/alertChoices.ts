@@ -98,15 +98,19 @@ export function getDefaultAlerts(
   )
 }
 
-const fits = (alert: Reminder, type: ScheduleType) =>
-  alert.type === 'absolute' ||
+const fits = (alert: Reminder, type: ScheduleType, repeats: boolean) =>
+  (alert.type === 'absolute' && !repeats) ||
   (alert.type === 'relative' && type === 'timed') ||
   (alert.type === 'all_day' && type === 'all-day')
 
-/** The alerts that an item with this schedule can have. */
-export function getFittingAlerts(alerts: readonly Reminder[], schedule: Schedule): Reminder[] {
+/** The alerts that an item with this schedule can have. One at a fixed time does not repeat. */
+export function getFittingAlerts(
+  alerts: readonly Reminder[],
+  schedule: Schedule,
+  repeats: boolean,
+): Reminder[] {
   const type = getScheduleType(schedule)
-  return alerts.filter((alert) => fits(alert, type))
+  return alerts.filter((alert) => fits(alert, type, repeats))
 }
 
 /** For an item that changes between all-day and a time. Days and minutes become each other. */

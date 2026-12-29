@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Reminder } from '../../shared/alerts.ts'
 import { createSampleData } from './sampleData.ts'
+import { openEditSheet } from './sheets.ts'
 import { mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
 import { chooseTime, expectTime } from './timeWheel.ts'
 
@@ -196,7 +197,7 @@ test('a new item that another device deleted meanwhile says so', async ({ page }
   await form.getByRole('button', { name: 'Add' }).click()
   await expect(form.getByRole('alert')).toContainText('Check your connection')
   await form.getByRole('button', { name: 'Add' }).click()
-  await expect(form.getByRole('alert')).toContainText('This item was deleted on another device')
+  await expect(form.getByRole('alert')).toContainText('This item was changed or deleted on another device')
   await expect(form.getByLabel('Title')).toHaveValue('Picnic')
 })
 
@@ -234,7 +235,7 @@ test.describe('editing', () => {
     const link = page.getByRole('link', { name: 'https://example.com/exam' })
     await expect(link).toHaveAttribute('rel', /noopener/)
 
-    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await openEditSheet(page)
     const form = sheet(page, 'Edit Event')
     await form.getByLabel('Title').fill('Final exam')
     await form.getByRole('button', { name: 'Done' }).click()
@@ -299,6 +300,51 @@ test.describe('editing', () => {
     await form.getByLabel('Title').fill('Our title')
     await form.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('heading', { name: 'Our title' })).toBeVisible()
+  })
+
+  test('an item that became a series elsewhere asks what is meant', async ({ page }) => {
+    const { tables, requests } = await open(page, '/month/2026-12-29')
+    await day(page, 'Tuesday, December 29').getByRole('link', { name: /Mock exam/ }).click()
+    await openEditSheet(page)
+    const form = sheet(page, 'Edit Event')
+    await form.getByLabel('Title').fill('Only today')
+    const stored = tables.items.find(({ id }) => id === `${ITEM}09`)
+    if (!stored) throw new Error('No such item')
+    Object.assign(stored, {
+      rrule: 'FREQ=DAILY',
+      rev: 2,
+      updated_at: '2026-12-23T05:10:00+00:00',
+    })
+    await form.getByRole('button', { name: 'Done' }).click()
+    await form.getByRole('button', { name: 'Load New Version' }).click()
+    await expect(form.getByLabel('Title')).toHaveValue('Only today')
+
+    const scopes = page.getByRole('dialog', { name: 'This is a repeating event.' })
+    await form.getByRole('button', { name: 'Done' }).click()
+    await expect(scopes.getByRole('button')).toHaveText([
+      'Save for This Event Only',
+      'Save for All Future Events',
+      'Cancel',
+    ])
+    await scopes.getByRole('button', { name: 'Cancel' }).click()
+    await expect(form.getByLabel('Title')).toHaveValue('Only today')
+    expect(requests.join()).not.toContain('edit_occurrence')
+
+    await form.getByRole('button', { name: 'Done' }).click()
+    await scopes.getByRole('button', { name: 'Save for This Event Only' }).click()
+    await expect(form).toHaveCount(0)
+    // The page below shows the item that has taken the place of the occurrence.
+    await expect(page.getByRole('heading', { name: 'Only today' })).toBeVisible()
+    await expect(page.getByText(/Repeats/)).toHaveCount(0)
+    const created = tables.items.find(({ title }) => title === 'Only today')
+    expect(created).toMatchObject({ rrule: null, start_at: stored.start_at })
+    expect(stored).toMatchObject({ title: 'Mock exam', rrule: 'FREQ=DAILY' })
+    expect(tables.occurrence_states).toContainEqual({
+      item_id: stored.id,
+      occurrence_key: String(stored.start_at).slice(0, 10),
+      completed_at: null,
+      is_cancelled: true,
+    })
   })
 
   for (const status of [200, 500, 409]) {
@@ -385,7 +431,7 @@ test.describe('editing', () => {
     // Done and Edit are at the same place. The second tap of a double tap does nothing there.
     await expect(page.locator('[data-ghost]')).toHaveCount(0)
     // Saved as all-day, they are converted instead of dropped.
-    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await openEditSheet(page)
     await allDay.click()
     await form.getByRole('button', { name: 'Done' }).click()
     await expect(form).toHaveCount(0)
@@ -404,7 +450,7 @@ test.describe('editing', () => {
         : route.fallback(),
     )
     await page.getByRole('checkbox', { name: 'Completed: Essay' }).last().click()
-    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await openEditSheet(page)
     const form = sheet(page, 'Edit Task')
     await form.getByLabel('Notes').fill('Two pages')
     await form.getByRole('button', { name: 'Done' }).click()
@@ -473,7 +519,7 @@ test.describe('editing', () => {
     await form.getByLabel('Title').fill('My title')
     tables.items = tables.items.filter(({ id }) => id !== `${ITEM}09`)
     await form.getByRole('button', { name: 'Done' }).click()
-    await expect(form.getByRole('alert')).toContainText('was deleted on another device')
+    await expect(form.getByRole('alert')).toContainText('was changed or deleted on another device')
     await expect(form.getByLabel('Title')).toHaveValue('My title')
   })
 
@@ -587,17 +633,6 @@ test.describe('details', () => {
     await expect(circle).toBeChecked()
     await page.getByRole('button', { name: 'December' }).click()
     await expect(page.getByRole('checkbox', { name: 'Completed: Essay' })).toBeChecked()
-  })
-
-  test('a series is shown without Edit and Delete', async ({ page }) => {
-    await open(page, '/month/2026-12-26')
-    await day(page, 'Saturday, December 26')
-      .getByRole('link', { name: /Garden club/ })
-      .click()
-    await expect(page).toHaveURL(`/items/${ITEM}01?occurrence=2026-12-26`)
-    await expect(page.getByText(/Saturday, Dec 26, 2026/)).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Delete Event' })).toHaveCount(0)
   })
 
   test('an unknown item says so, also in the form', async ({ page }) => {

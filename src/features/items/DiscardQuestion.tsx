@@ -1,22 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { ActionSheet } from '../../components/ActionSheet'
+import { rememberFocus } from '../../lib/rememberFocus'
 import type { ItemFormState } from './useItemForm'
-
-/** Gives what moves the focus back to where it is now, with the same selection. */
-function rememberFocus(): () => void {
-  const { activeElement: element } = document
-  if (!(element instanceof HTMLElement)) return () => undefined
-  const isText = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
-  // Null for a checkbox
-  const start = isText ? element.selectionStart : null
-  const end = isText ? element.selectionEnd : null
-  return () => {
-    element.focus({ preventScroll: true })
-    // Some fields select everything when they get the focus.
-    if (isText && start !== null) element.setSelectionRange(start, end)
-  }
-}
 
 /** On a Mac, before changes are thrown away. */
 export function DiscardQuestion({

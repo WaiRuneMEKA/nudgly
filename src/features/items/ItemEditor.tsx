@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { getLocalDate } from '../../../shared/localTime'
 import { readNewItemKind, readNewItemQuery } from '../../../shared/newItemTimes'
 import { useLayer } from '../../app/layers'
@@ -9,11 +9,10 @@ import { SheetButton, SheetPage } from '../../components/SheetPage'
 import type { Category } from '../../data/categories'
 import { useIsMoving } from '../../data/itemMoves'
 import type { ItemWithDetails } from '../../data/items'
+import { useCurrentOccurrence } from '../../data/replacedOccurrences'
 import { useCalendarSource } from '../../data/useCalendarSource'
-import { getVisibleItem } from '../../data/visibleItems'
 import { getDeviceTimezone } from '../../lib/timezone'
 import { useMacFiles } from '../calendar/mac/useMacFiles'
-import { getItemPath } from '../calendar/paths'
 import { ItemForm } from './ItemForm'
 import { WaitingItem } from './WaitingItem'
 import {
@@ -24,20 +23,30 @@ import {
   readDraft,
   type FormContext,
 } from './draft'
+import { findOccurrence, getEditedItem } from './occurrence'
 
 interface EditorProps {
   item: ItemWithDetails | null
-  latest: ItemWithDetails | undefined
+  /** Of a series, the occurrence to edit, otherwise null */
+  occurrenceKey: string | null
+  items: readonly ItemWithDetails[] | undefined
   categories: Category[]
   allDayAlertTime: string
   onChangedChange?: ((isChanged: boolean) => void) | undefined
 }
 
-function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: EditorProps) {
+function Editor({
+  item,
+  occurrenceKey,
+  items,
+  categories,
+  allDayAlertTime,
+  onChangedChange,
+}: EditorProps) {
   const [params] = useSearchParams()
   const layout = useLayout()
   // What was loaded first stays, so that a change from another device is noticed when saving.
-  const [version, setVersion] = useState(item)
+  const [version, setVersion] = useState({ item, key: occurrenceKey })
   const [isMarked] = useState(() => item === null && readNewItemQuery(params)?.end != null)
   const [{ context, initial, typed, message, count }, setForm] = useState(() => {
     const start = { typed: {}, message: null as string | null, count: 0 }
@@ -46,7 +55,10 @@ function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: 
       timezone: getDeviceTimezone(),
       allDayAlertTime,
     }
-    if (item) return { ...start, context, initial: readDraft(item, context) }
+    if (item) {
+      const edited = getEditedItem(item, occurrenceKey)
+      return { ...start, context, initial: readDraft(edited, context) }
+    }
     const times = readNewItemQuery(params)
     const day = times?.date ?? getLocalDate(context.now, context.timezone)
     const category = getDefaultCategory(categories, readNewItemKind(params))
@@ -56,8 +68,9 @@ function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: 
   })
   return (
     <ItemForm
-      item={version}
-      latest={latest}
+      item={version.item}
+      occurrenceKey={version.key}
+      latest={version.item ? items?.find(({ id }) => id === version.item?.id) : undefined}
       initial={initial}
       context={context}
       categories={categories}
@@ -66,9 +79,9 @@ function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: 
       message={message}
       isMarked={isMarked}
       onChangedChange={onChangedChange}
-      onLoadNewVersion={(latest, typed, isAsked = true) => {
-        const next = readDraft(latest, context)
-        setVersion(latest)
+      onLoadNewVersion={(latest, typed, key, isAsked = true) => {
+        const next = readDraft(getEditedItem(latest, key), context)
+        setVersion({ item: latest, key })
         setForm({
           context,
           initial: next,
@@ -81,47 +94,46 @@ function Editor({ item, latest, categories, allDayAlertTime, onChangedChange }: 
   )
 }
 
+interface Opened {
+  item: ItemWithDetails
+  /** Null for an item without repeats, and undefined when the series does not have the occurrence */
+  key: string | null | undefined
+}
+
+const openOccurrence = (item: ItemWithDetails, key: string): Opened => ({
+  item,
+  key: item.rrule === null ? null : findOccurrence(item, key)?.key,
+})
+
 interface Props {
   /** Undefined for a new item */
   id: string | undefined
   onChangedChange?: (isChanged: boolean) => void
 }
 
-/** Loads what the form needs. On a Mac, it also shows a series, which cannot be edited yet. */
-export function ItemEditor({ id, onChangedChange }: Props) {
+/** Loads what the form needs. Another address needs another one of these. */
+export function ItemEditor({ id: givenId, onChangedChange }: Props) {
   const [params] = useSearchParams()
   const { close } = useLayer()
   const layout = useLayout()
   const { files } = useMacFiles(layout === 'mac')
   const isWaiting = layout === 'mac' && !files
   const { items, categories, allDayAlertTime, isLoading, retry } = useCalendarSource()
+  const givenKey = params.get('occurrence')
+  const { id, key } = useCurrentOccurrence(items, givenId ?? '', givenKey ?? undefined)
   const isMoving = useIsMoving(id)
-  const [firstItem, setFirstItem] = useState<ItemWithDetails>()
-  const latest = items?.find((other) => other.id === id)
-  const item = firstItem ?? (isMoving ? undefined : latest)
-  if (item && !firstItem) setFirstItem(item)
-  const series = item?.rrule == null ? undefined : (latest ?? item)
-  const visibleSeries = useMemo(
-    () => series && categories && getVisibleItem(series, categories),
-    [series, categories],
-  )
-
-  if (visibleSeries && item) {
-    if (layout === 'phone') return <Navigate to={getItemPath(item.id)} replace />
-    if (!files) return <WaitingItem onCancel={close} />
-    return (
-      <files.SeriesPopover
-        item={visibleSeries}
-        category={categories?.find(({ id }) => id === item.category_id)}
-        occurrenceKey={params.get('occurrence')}
-      />
-    )
-  }
-  if (categories && allDayAlertTime !== undefined && (id === undefined || item)) {
+  /** What the form was opened with. It stays, also when saving gives the occurrence another address. */
+  const [first, setFirst] = useState<Opened>()
+  const latest = items?.find((other) => other.id === (first?.item.id ?? id))
+  const opened = first ?? (latest && !isMoving ? openOccurrence(latest, key) : undefined)
+  const item = opened?.item
+  if (opened && !first && opened.key !== undefined) setFirst(opened)
+  if (categories && allDayAlertTime !== undefined && (givenId === undefined || opened?.key !== undefined)) {
     return (
       <Editor
         item={item ?? null}
-        latest={latest}
+        occurrenceKey={opened?.key ?? null}
+        items={items}
         categories={categories}
         allDayAlertTime={allDayAlertTime}
         onChangedChange={onChangedChange}
@@ -143,7 +155,7 @@ export function ItemEditor({ id, onChangedChange }: Props) {
   if (files && layout === 'mac') return <files.MessagePopover>{text}</files.MessagePopover>
   return (
     <SheetPage
-      title={id === undefined ? newTitle : 'Edit'}
+      title={givenId === undefined ? newTitle : 'Edit'}
       start={<SheetButton onClick={close}>Cancel</SheetButton>}
     >
       {text}

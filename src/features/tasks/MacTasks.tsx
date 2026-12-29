@@ -4,16 +4,18 @@ import type { View } from '../../../shared/calendarViews'
 import { getLocalDate, type LocalDate } from '../../../shared/localTime'
 import { NEW_TASK_PATH } from '../../../shared/newItemTimes'
 import type { Shortcut } from '../../../shared/shortcuts'
-import { useBelow, useLayer } from '../../app/layers'
+import { useBelow, useIsOnCalendar, useLayer } from '../../app/layers'
 import { SegmentedControl } from '../../components/SegmentedControl'
 import { getDeviceTimezone } from '../../lib/timezone'
 import { useToday } from '../../lib/useToday'
 import { ChosenCalendar, useChosenCalendar } from '../calendar/mac/chosenCalendar'
 import { MacShell } from '../calendar/mac/MacShell'
 import { takeNextAction, useOpenItem } from '../calendar/mac/openItem'
-import { getLastDay, readLastView } from '../calendar/mac/useLastView'
+import { getLastDay, getLastView } from '../calendar/mac/useLastView'
 import { useMacFiles } from '../calendar/mac/useMacFiles'
 import {
+  goBackWith,
+  isLeaving,
   queueShortcut,
   useFocusReturn,
   useOpenOnTop,
@@ -38,7 +40,8 @@ export function MacTasks({ tasks, main }: Props) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const below = useBelow()
-  const { isTop } = useLayer()
+  const isOnCalendar = useIsOnCalendar()
+  const { isTop, close } = useLayer()
   const openOnTop = useOpenOnTop()
   const openItem = useOpenItem()
   const { chosen, choose } = useChosenCalendar()
@@ -69,7 +72,7 @@ export function MacTasks({ tasks, main }: Props) {
 
   const show = (view: View, day: LocalDate) => {
     // The second one of two quick clicks
-    if (window.location.pathname === pathname) void navigate(getViewPath(view, day))
+    if (!isLeaving(pathname)) void navigate(getViewPath(view, day))
   }
   const run = useRun({ show })
   useEffect(() => {
@@ -81,8 +84,13 @@ export function MacTasks({ tasks, main }: Props) {
       case 'view':
         show(shortcut.view, date)
         break
+      case 'tasks':
+        // Back to the place it was opened from, so that pressing it often leaves nothing in the history.
+        if (isOnCalendar) goBackWith(close)
+        else show(getLastView(below), date)
+        break
       case 'today':
-        show(readLastView(), today)
+        show(getLastView(below), today)
         break
       case 'new':
         openOnTop(NEW_TASK_PATH)
@@ -96,7 +104,7 @@ export function MacTasks({ tasks, main }: Props) {
       case 'next':
       case 'previous':
         // For the calendar, when it is not drawn yet. Tasks has no parts.
-        if (window.location.pathname !== pathname) queueShortcut(shortcut)
+        if (isLeaving(pathname)) queueShortcut(shortcut)
         break
       // Nothing is selected here.
       case 'delete':
@@ -115,7 +123,7 @@ export function MacTasks({ tasks, main }: Props) {
         })
       }}
       onSelectDate={(day) => {
-        const view = readLastView()
+        const view = getLastView(below)
         run((now) => {
           // A year has no days, so there the day opens.
           now.show(view === 'year' ? 'day' : view, day)

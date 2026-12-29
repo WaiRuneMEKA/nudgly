@@ -5,6 +5,8 @@ import { flushSync } from 'react-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { convertAlerts, getDefaultAlerts, getFittingAlerts } from '../../../shared/alertChoices'
 import type { Reminder } from '../../../shared/alerts'
+import { SINGLE_KEY } from '../../../shared/recurrence'
+import { moveRepeat, NO_REPEAT, type Repeat } from '../../../shared/repeatChoices'
 import { getScheduleType, hasValidEnd, setAllDay, type Schedule } from '../../../shared/schedule'
 import { useLayer } from '../../app/layers'
 import { useLayout } from '../../app/useLayout'
@@ -19,25 +21,46 @@ import {
   type Fields,
   type ItemWithDetails,
 } from '../../data/items'
+import {
+  editOccurrenceMutation,
+  locateOccurrence,
+  type OccurrenceTry,
+  type Scope,
+} from '../../data/occurrences'
+import {
+  countReplacements,
+  followReplacements,
+  hasOccurrence,
+} from '../../data/replacedOccurrences'
 import { useNotices } from '../../lib/notices'
 import { useDiscardGuard } from '../../lib/useDiscardGuard'
 import { getItemPath } from '../calendar/paths'
 import {
   createDraftSchema,
   getTypedTexts,
+  isRepeatChanged,
+  repeats,
   toFields,
   type FormContext,
   type ItemDraft,
   type TypedTexts,
 } from './draft'
+import { findOccurrence, getEditedItem } from './occurrence'
 
-export type Failure = 'conflict' | 'deleted' | 'series' | 'no-calendar' | 'offline' | 'refused'
+export interface ScopeQuestion {
+  kind: Schedule['kind']
+  /** Whether one occurrence can be saved alone. Not when the repeating itself was changed. */
+  canBeAlone: boolean
+}
+/** Asks which occurrences are meant. Null means Cancel. */
+export type AskScope = (question: ScopeQuestion) => Promise<Scope | null>
+
+export type Failure = 'conflict' | 'deleted' | 'no-calendar' | 'offline' | 'refused'
 
 export const FAILURES: Record<Failure, string> = {
   conflict:
     'This item was changed on another device. Loading the new version keeps the text that you typed, but dates, alerts and other choices are lost.',
-  deleted: 'This item was deleted on another device, so it cannot be saved.',
-  series: 'This item was changed to repeat on another device. It cannot be edited here yet.',
+  deleted: 'This item was changed or deleted on another device, so it cannot be saved.',
   'no-calendar': 'This calendar was deleted on another device. Choose another one.',
   offline: 'The item could not be saved. Check your connection and try again.',
   refused: 'The item could not be saved.',
@@ -47,6 +70,8 @@ export interface ItemFormProps {
   initial: ItemDraft
   /** The version that is being edited, or null for a new item */
   item: ItemWithDetails | null
+  /** Of a series, the occurrence that is being edited, otherwise null */
+  occurrenceKey: string | null
   categories: Category[]
   context: FormContext
   /** Texts from an older version of this form, which the user has not saved yet */
@@ -57,7 +82,13 @@ export interface ItemFormProps {
   message: string | null
   /** Whether the times of a new item were marked in the calendar */
   isMarked: boolean
-  onLoadNewVersion: (item: ItemWithDetails, typed: TypedTexts, isAsked?: boolean) => void
+  onLoadNewVersion: (
+    item: ItemWithDetails,
+    typed: TypedTexts,
+    /** Where the occurrence is in this version */
+    occurrenceKey: string | null,
+    isAsked?: boolean,
+  ) => void
 }
 
 /** Changes the values of fields. The cursor stays where it is, also when its text is another one. */
@@ -79,22 +110,26 @@ function keepSelection(change: () => void) {
  * the answers to a conflict. Each layout only draws it.
  */
 export function useItemForm(props: ItemFormProps) {
-  const { initial, item, categories, context, typed, onLoadNewVersion } = props
+  const { initial, item, occurrenceKey, categories, context, typed, onLoadNewVersion } = props
   const { timezone, allDayAlertTime } = context
   const client = useAppClient()
   const queryClient = useQueryClient()
   const notices = useNotices()
   const { close } = useLayer()
-  // One id for all tries, so that a repeated request cannot create the item twice.
-  const [newId] = useState(() => crypto.randomUUID())
+  // One id for all tries, so that a repeated request cannot create the item twice. An occurrence of a
+  // series can need a new item too.
+  const [newId, setNewId] = useState(() => crypto.randomUUID())
+  const [openedAt, setOpenedAt] = useState(countReplacements)
   const { mutateAsync: saveForm } = useMutation(saveFormMutation(client))
-  const tried = useRef<Fields[]>([])
+  const { mutateAsync: saveOccurrence } = useMutation(editOccurrenceMutation(client))
+  const tried = useRef<{ scope: Scope | null; fields: Fields }[]>([])
   /** From before the last change between all-day and a time, until the user chooses alerts */
   const converted = useRef<Reminder[] | null>(null)
 
   const original = useMemo(
-    () => (item ? { schedule: initial.schedule, item } : undefined),
-    [item, initial],
+    () =>
+      item ? { schedule: initial.schedule, item: getEditedItem(item, occurrenceKey) } : undefined,
+    [item, occurrenceKey, initial],
   )
 
   const resolver = useMemo(
@@ -125,12 +160,12 @@ export function useItemForm(props: ItemFormProps) {
     }
   }, [initial, typed, reset, setValue])
   const { isDirty } = formState
-  const [categoryId, schedule, storedAlerts] = useWatch({
+  const [categoryId, schedule, repeat, storedAlerts] = useWatch({
     control,
-    name: ['categoryId', 'schedule', 'alerts'],
+    name: ['categoryId', 'schedule', 'repeat', 'alerts'],
   })
   const category = categories.find(({ id }) => id === categoryId)
-  const alerts = getFittingAlerts(storedAlerts, schedule)
+  const alerts = getFittingAlerts(storedAlerts, schedule, repeats({ repeat }))
 
   /** Dates and times that are still being typed, with what is wrong with them so far */
   const [openTexts, setOpenTexts] = useState<Readonly<Record<string, string>>>({})
@@ -170,14 +205,17 @@ export function useItemForm(props: ItemFormProps) {
     setVersion(initial)
     setFailure(null)
     setHasOwnAlerts(item !== null)
+    setOpenedAt(countReplacements())
+    // The old one can have arrived. The id of a new item becomes that of the version.
+    setNewId(crypto.randomUUID())
   }
 
-  const set = <Name extends 'categoryId' | 'priority' | 'schedule' | 'alerts'>(
+  const set = <Name extends 'categoryId' | 'priority' | 'schedule' | 'repeat' | 'alerts'>(
     name: Name,
     value: ItemDraft[Name],
   ) => {
     // The types of the library do not follow a name that is generic.
-    setValue<'categoryId' | 'priority' | 'schedule' | 'alerts'>(name, value, {
+    setValue<'categoryId' | 'priority' | 'schedule' | 'repeat' | 'alerts'>(name, value, {
       shouldDirty: true,
       shouldValidate: true,
     })
@@ -185,6 +223,12 @@ export function useItemForm(props: ItemFormProps) {
 
   const changeSchedule = (next: Schedule, minutesBefore = category?.default_minutes_before) => {
     set('schedule', next)
+    set(
+      'repeat',
+      getScheduleType(next) === 'undated'
+        ? NO_REPEAT
+        : moveRepeat(repeat, schedule.startDate, next.startDate),
+    )
     if (!hasOwnAlerts) {
       set('alerts', getDefaultAlerts(minutesBefore ?? [], getScheduleType(next), allDayAlertTime))
     } else if (next.allDay !== schedule.allDay) {
@@ -211,14 +255,28 @@ export function useItemForm(props: ItemFormProps) {
     )
   }
 
+  /** Where the item or the occurrence is, also when an earlier try has given it another place. */
+  const getAddress = () =>
+    followReplacements({ id: item?.id ?? newId, key: occurrenceKey ?? SINGLE_KEY }, openedAt)
+
+  const getTriedOccurrences = () =>
+    tried.current.filter((one): one is OccurrenceTry => one.scope !== null)
+
+  /** Asks the server where the occurrence of a series is, because tries without an answer can have arrived. */
+  const locate = async () =>
+    item && occurrenceKey !== null
+      ? locateOccurrence(client, { item, key: occurrenceKey, newId, tried: getTriedOccurrences() })
+      : undefined
+
   async function getFailure(error: unknown): Promise<Failure> {
     if (error instanceof ConflictError) return 'conflict'
     if (error instanceof NotFoundError) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.categories })
       try {
-        const latest = await loadItem(client, item?.id ?? newId)
+        const { id, key } = getAddress()
+        const latest = await loadItem(client, id)
         // A new item that never arrived is not in the trash either.
-        const isGone = latest ? latest.deleted_at !== null : item !== null
+        const isGone = latest ? !hasOccurrence(latest, key) : item !== null
         return isGone ? 'deleted' : 'no-calendar'
       } catch {
         return 'offline'
@@ -234,26 +292,51 @@ export function useItemForm(props: ItemFormProps) {
   }
 
   /**
-   * Gives false when it failed, so that the form has to stay open. While it is being saved, others get the
-   * same answer, such as the form of the other layout.
+   * Gives false when it failed, so that the form has to stay open, and also when the user has cancelled the
+   * question for the scope. It is only asked for a series with changes. While it is being saved, others get
+   * the same answer, such as the form of the other layout.
    */
-  function save(draft: ItemDraft, leave = guard.leave): Promise<boolean> {
+  function save(draft: ItemDraft, askScope: AskScope, leave = guard.leave): Promise<boolean> {
     afterSaving.current = leave
-    saving.current ??= send(draft)
+    saving.current ??= send(draft, askScope)
     return saving.current
   }
 
-  async function send(draft: ItemDraft): Promise<boolean> {
+  async function send(draft: ItemDraft, askScope: AskScope): Promise<boolean> {
+    // After a try without an answer, the server can have another text than the one from before.
+    const isChanged = !item || isDirty || tried.current.length > 0
+    let scope: Scope | null = null
+    if (item && occurrenceKey !== null && isChanged) {
+      const { kind } = draft.schedule
+      try {
+        scope = await askScope({ kind, canBeAlone: !isRepeatChanged(initial, draft) })
+      } finally {
+        if (scope === null) saving.current = null
+      }
+      if (scope === null) return false
+    }
     setIsSaving(true)
     setFailure(null)
     const fields = toFields(draft, timezone, original)
     try {
-      // After a try without an answer, the server can have another text than the one from before.
-      if (!item || isDirty || tried.current.length > 0) {
-        await saveForm({ item: item ?? { id: newId }, fields, tried: tried.current })
+      if (item && occurrenceKey !== null && scope) {
+        await saveOccurrence({
+          item,
+          key: occurrenceKey,
+          newId,
+          scope,
+          fields,
+          tried: getTriedOccurrences(),
+        })
+      } else if (isChanged) {
+        await saveForm({
+          item: item ?? { id: newId },
+          fields,
+          tried: tried.current.map((one) => one.fields),
+        })
       }
     } catch (error) {
-      tried.current.push(fields)
+      tried.current.push({ scope, fields })
       const failure = await getFailure(error)
       saving.current = null
       // At once, because a field gets the focus back then.
@@ -281,10 +364,19 @@ export function useItemForm(props: ItemFormProps) {
     setIsLoading(true)
     setHasLoadFailed(false)
     try {
-      const latest = await loadItem(client, item?.id ?? newId)
-      if (latest?.deleted_at !== null) setFailure('deleted')
-      else if (latest.rrule !== null) setFailure('series')
-      else onLoadNewVersion(latest, getTypedTexts(initial, getValues()))
+      const located = getTriedOccurrences().length > 0 ? await locate() : undefined
+      const { id, key } = located ?? getAddress()
+      const latest = located?.item ?? (await loadItem(client, id))
+      // An item that repeats now is opened at its first occurrence.
+      const occurrence =
+        latest && hasOccurrence(latest, key)
+          ? findOccurrence(latest, key === SINGLE_KEY ? null : key)
+          : undefined
+      if (!latest || !occurrence) setFailure('deleted')
+      else {
+        const nextKey = latest.rrule === null ? null : occurrence.key
+        onLoadNewVersion(latest, getTypedTexts(initial, getValues()), nextKey)
+      }
     } catch {
       setHasLoadFailed(true)
     }
@@ -307,6 +399,9 @@ export function useItemForm(props: ItemFormProps) {
     ...props,
     /** Of the item, also of a new one */
     id: item?.id ?? newId,
+    /** For the item that takes over an occurrence, or for a new item */
+    newId,
+    getAddress,
     original,
     control,
     register,
@@ -317,6 +412,13 @@ export function useItemForm(props: ItemFormProps) {
     category,
     calendarOptions,
     schedule,
+    repeat,
+    /** For Repeat, End Repeat and the weekdays, with the functions of shared/repeatChoices.ts */
+    changeRepeat: (next: Repeat) => {
+      set('repeat', next)
+    },
+    /** A task without a date cannot repeat. */
+    canRepeat: getScheduleType(schedule) !== 'undated',
     alerts,
     isWrongEnd: schedule.kind === 'event' && !hasValidEnd(schedule, timezone, original),
     changeSchedule,
@@ -336,7 +438,7 @@ export function useItemForm(props: ItemFormProps) {
     hasTried: () => tried.current.length > 0,
     /** Whether a version comes from a try here whose answer was lost */
     isTried: (version: ItemWithDetails) =>
-      tried.current.some((fields) => hasSameFields(fields, version)),
+      tried.current.some(({ fields }) => hasSameFields(fields, version)),
     /** For another request than saving that found a newer version */
     showConflict: () => {
       setFailure('conflict')

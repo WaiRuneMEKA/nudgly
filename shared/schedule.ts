@@ -10,7 +10,7 @@ import {
   type LocalDate,
   type LocalMs,
 } from './localTime.ts'
-import type { ScheduledItem } from './recurrence.ts'
+import type { Occurrence, ScheduledItem } from './recurrence.ts'
 
 const HOUR_MS = 3_600_000
 /** The database accepts one day more on both sides. A day is lost when the timezone differs. */
@@ -169,6 +169,17 @@ export type ScheduleColumns = Pick<
   ScheduledItem,
   'all_day' | 'start_at' | 'end_at' | 'start_date' | 'end_date' | 'timezone'
 >
+
+/**
+ * One occurrence of a series as an item of its own, still with the rule. Editing starts from it. The first
+ * one is exactly the item, and so is an item that does not repeat.
+ */
+export function getOccurrenceItem<Item extends ScheduledItem>(item: Item, { time }: Occurrence): Item {
+  if (item.rrule === null || time === null) return item
+  if (time.allDay) return { ...item, start_date: time.startDate, end_date: time.endDate }
+  if (item.start_at !== null && Date.parse(item.start_at) === time.start.getTime()) return item
+  return { ...item, start_at: time.start.toISOString(), end_at: time.end?.toISOString() ?? null }
+}
 
 /**
  * Fits the item to the timezone, which should be the one of the device. What did not change since the

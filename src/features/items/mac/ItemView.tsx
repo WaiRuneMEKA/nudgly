@@ -13,8 +13,10 @@ import {
   closeOpenItemFor,
   findEntryElements,
   ITEM_VIEW,
+  NO_PLACE,
   setItemCloser,
   setOpenItem,
+  startClick,
   startPress,
   takeNextAction,
   useItemPanel,
@@ -64,6 +66,7 @@ function useClosing(entryId: string | null, handlers: Handlers) {
   useEffect(() => {
     const handlePress = ({ button, target }: MouseEvent) => {
       startPress()
+      startClick()
       if (button !== 0 || isInView(target)) return
       const clickedId = getEntryId(target)
       if (clickedId != null && clickedId === latest.current.entryId) return
@@ -225,10 +228,7 @@ export function ItemView({ label, openItem, isNew = false, children, ...handlers
 /** Instead of an item that loads, or that is gone. */
 export function MessagePopover({ children }: { children: ReactNode }) {
   const { close } = useLayer()
-  const openItem = useMemo(
-    (): OpenItem => ({ entryId: null, item: null, days: null, isChanged: false }),
-    [],
-  )
+  const openItem = useMemo((): OpenItem => ({ ...NO_PLACE, isChanged: false }), [])
   return (
     <ItemView label="Details" openItem={openItem} onClose={close} onCancel={close}>
       <div className="pb-10">{children}</div>

@@ -43,6 +43,7 @@ beforeEach(() => {
     setCompleted: () => undefined,
     setCategoryVisible: () => undefined,
     moveItem: () => Promise.resolve(),
+  moveOccurrence: () => Promise.resolve(),
   }
 })
 

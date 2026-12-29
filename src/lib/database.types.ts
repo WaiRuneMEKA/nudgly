@@ -452,8 +452,48 @@ export type Database = {
                     "p_expected_updated_at"?: string;
                     "p_item_id": string;
                     "p_key": string;
+                    "p_new_id"?: string;
                     "p_scope": string;
                     "payload": Json;
+                };
+                Returns: {
+                    "all_day": boolean;
+                    "category_id": string;
+                    "course": string;
+                    "created_at": string;
+                    "deleted_at": string | null;
+                    "end_at": string | null;
+                    "end_date": string | null;
+                    "id": string;
+                    "jobs_built_until": string | null;
+                    "jobs_rev": number;
+                    "kind": string;
+                    "location": string;
+                    "notes": string;
+                    "priority": number;
+                    "rev": number;
+                    "rev_changed_at": string;
+                    "rrule": string | null;
+                    "start_at": string | null;
+                    "start_date": string | null;
+                    "timezone": string;
+                    "title": string;
+                    "updated_at": string;
+                    "url": string;
+                    "user_id": string;
+                }[];
+                SetofOptions: {
+                    from: "*";
+                    to: "items";
+                    isOneToOne: false;
+                    isSetofReturn: true;
+                };
+            };
+            "restore_occurrence": {
+                Args: {
+                    "p_expected_rev": number;
+                    "p_item_id": string;
+                    "p_key": string;
                 };
                 Returns: {
                     "all_day": boolean;
@@ -567,6 +607,7 @@ export type Database = {
             "set_occurrence_completed": {
                 Args: {
                     "p_completed": boolean;
+                    "p_completed_at"?: string;
                     "p_item_id": string;
                     "p_key": string;
                 };

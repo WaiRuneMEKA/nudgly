@@ -4,6 +4,7 @@ import type { ItemWithDetails } from '../../data/items'
 import { useMacFiles } from '../calendar/mac/useMacFiles'
 import { DiscardQuestion } from './DiscardQuestion'
 import { ItemSheet } from './ItemSheet'
+import { useScopeQuestion } from './useScopeQuestion'
 import { useItemForm, type ItemFormProps } from './useItemForm'
 import { WaitingItem } from './WaitingItem'
 
@@ -16,6 +17,8 @@ interface Props extends ItemFormProps {
 /** The form of the layout. What was typed stays when the window changes between the two. */
 export function ItemForm({ latest, onChangedChange, ...props }: Props) {
   const form = useItemForm(props)
+  // Above both layouts, so that it stays open too.
+  const { askScope, question } = useScopeQuestion()
   const layout = useLayout()
   const { files } = useMacFiles(layout === 'mac')
   // A date that is still being typed is a change too.
@@ -24,12 +27,19 @@ export function ItemForm({ latest, onChangedChange, ...props }: Props) {
     onChangedChange?.(isChanged)
   }, [isChanged, onChangedChange])
 
-  // A sheet starts again with another version, with all of its rows closed.
-  if (layout === 'phone') return <ItemSheet key={form.count} form={form} />
-  if (files) return <files.ItemPopover form={form} latest={latest} />
-  return (
+  let content = (
     <WaitingItem onCancel={form.guard.requestLeave}>
       {form.guard.isAsking && <DiscardQuestion form={form} />}
     </WaitingItem>
+  )
+  // A sheet starts again with another version, with all of its rows closed.
+  if (layout === 'phone') content = <ItemSheet key={form.count} form={form} askScope={askScope} />
+  else if (files) content = <files.ItemPopover form={form} latest={latest} askScope={askScope} />
+  return (
+    <>
+      {content}
+      {/* The layer of a popover lets all clicks through. */}
+      {question && <div className="pointer-events-auto">{question}</div>}
+    </>
   )
 }

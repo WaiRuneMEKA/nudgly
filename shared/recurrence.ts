@@ -5,7 +5,7 @@ import {
   DAY_MS,
   getLocalDate,
   getLocalMs,
-  getWeekStart,
+  getWeekday,
   toInstant,
   toLocalDate,
   toLocalMs,
@@ -54,6 +54,8 @@ export interface Occurrence {
 export type DatedOccurrence = Occurrence & { time: OccurrenceTime }
 
 export const SINGLE_KEY = 'single'
+/** Of every item, as in the database */
+const LAST_DATE = '2199-12-31'
 
 function toOccurrence<Time>(
   item: ScheduledItem,
@@ -90,12 +92,14 @@ function getDates(
     case 'weekly': {
       // Every second week counts from the first week, so only whole periods can be skipped.
       const period = 7 * DAY_MS * rule.interval
-      const sunday = toLocalMs(getWeekStart(firstDate))
-      searchStart = sunday + Math.floor((searchStart - sunday) / period) * period
+      const wkst = WEEKDAY_CODES.indexOf(rule.weekStart ?? 'SU')
+      // Monday is 0 in the list of codes, and 1 for getWeekday().
+      const firstWeek = first - ((getWeekday(firstDate) + 6 - wkst) % 7) * DAY_MS
+      searchStart = firstWeek + Math.floor((searchStart - firstWeek) / period) * period
       options = {
         freq: RRule.WEEKLY,
         interval: rule.interval,
-        wkst: RRule.SU,
+        wkst,
         byweekday: rule.weekdays.map((code) => WEEKDAY_CODES.indexOf(code)),
       }
       break
@@ -174,6 +178,24 @@ export function getOccurrencesByDate(
   return getDates(rule, firstDate, from, to)
     .filter((date) => !stateByKey.get(date)?.is_cancelled)
     .map((date) => toOccurrence(item, date, getTime(date), stateByKey))
+}
+
+/**
+ * The first occurrence that is not cancelled, or undefined when nothing is left. A task without a date
+ * has none, see getUndatedOccurrence.
+ */
+export function getFirstOccurrence(
+  item: ScheduledItem,
+  states: readonly OccurrenceState[],
+): DatedOccurrence | undefined {
+  const first = createTimer(item)?.firstDate
+  if (first === undefined) return undefined
+  // It nearly always is the first date. Every try looks twice as far, up to the last date of an item.
+  for (let days = 0; ; days = days * 2 + 1) {
+    const end = addDays(first, Math.min(days, countDays(first, LAST_DATE)))
+    const [occurrence] = getOccurrencesByDate(item, states, first, end)
+    if (occurrence || end >= LAST_DATE) return occurrence
+  }
 }
 
 /** A task without a date has one occurrence, which no range contains. */

@@ -28,6 +28,9 @@ export class NotFoundError extends DataError {
   }
 }
 
+/** Whether there was no answer, so that nobody knows if the change has arrived. */
+export const isLost = (error: unknown) => error instanceof DataError && !error.code
+
 /** The codes come from supabase/migrations/20261224120100_calendar_functions.sql. */
 export function toDataError({ code }: { code: string }): DataError {
   if (code === 'PT409') return new ConflictError(code)

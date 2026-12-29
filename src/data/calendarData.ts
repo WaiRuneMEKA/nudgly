@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { ScheduleColumns } from '../../shared/schedule'
 import type { Category } from './categories'
 import type { Completion } from './items'
+import type { AskMoveScope } from './itemMoves'
 import type { VisibleItem } from './visibleItems'
 
 export interface CalendarData {
@@ -19,10 +20,24 @@ export interface CalendarData {
   /** The last try to load failed. There can still be older items. */
   loadFailed: boolean
   retryLoading: () => void
-  setCompleted: (occurrence: Completion) => void
+  /**
+   * A tap that is taken back later says how many replacements there were at the time of it. The occurrence
+   * can have moved since then, and another one can be at its address.
+   */
+  setCompleted: (tap: Omit<Completion, 'since'>, since?: number) => void
   setCategoryVisible: (id: string, isVisible: boolean) => void
   /** Gives an item of this list another schedule. Ends with the answer and never rejects. */
   moveItem: (item: VisibleItem, schedule: ScheduleColumns) => Promise<void>
+  /**
+   * The same for the occurrence of a series with this key. It shows at its new place while the user is
+   * asked for the scope, and goes back when the answer is null.
+   */
+  moveOccurrence: (
+    item: VisibleItem,
+    key: string,
+    schedule: ScheduleColumns,
+    askScope: AskMoveScope,
+  ) => Promise<void>
 }
 
 export const CalendarDataContext = createContext<CalendarData | null>(null)

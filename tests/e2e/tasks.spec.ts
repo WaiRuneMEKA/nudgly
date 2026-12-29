@@ -318,11 +318,17 @@ test.describe('completing', () => {
     const tables = createTables()
     const plants = tables.items.find(({ title }) => title === 'Water the plants')
     const add = (key: string, completed_at: string) => {
-      tables.occurrence_states.push({ item_id: plants?.id ?? '', occurrence_key: key, completed_at })
+      tables.occurrence_states.push({
+        item_id: plants?.id ?? '',
+        occurrence_key: key,
+        completed_at,
+        is_cancelled: false,
+      })
     }
     add('2026-12-25', '2026-12-23T04:00:00+00:00')
     // Not a date of the series
     add('2026-12-01', '2026-12-23T04:30:00+00:00')
+    const { completed_at } = tables.occurrence_states[0] ?? {}
     await open(page, { tables })
     await show(page, 'Completed').click()
     await expect(show(page, 'Completed')).toHaveAttribute('aria-pressed', 'true')
@@ -339,6 +345,32 @@ test.describe('completing', () => {
     await expect(row(page, 'Reading')).toHaveCount(0)
     await show(page, 'Completed').click()
     await expect(row(page, 'Reading')).toHaveCount(1)
+    // It has the time from before, so it has its place from before.
+    expect(completed_at).toEqual(expect.any(String))
+    await expect
+      .poll(() => tables.occurrence_states.filter((state) => state.completed_at === completed_at))
+      .toHaveLength(1)
+    await expect.poll(() => titles(page)).toEqual(['Water the plants', 'Reading'])
+  })
+
+  test('when Undo in Completed fails, Retry sends the time from before', async ({ page }) => {
+    const tables = await open(page)
+    const before = structuredClone(tables.occurrence_states)
+    await show(page, 'Completed').click()
+    await circle(page, 'Reading').click()
+    await expect.poll(() => tables.occurrence_states).toEqual([])
+    const url = '**/rpc/set_occurrence_completed'
+    await page.route(url, (route) => route.abort())
+    await undo(page).click()
+    await expect(page.getByText('The change could not be saved.')).toBeVisible()
+    const retry = page.getByRole('button', { name: 'Retry', exact: true })
+    // It can fail again.
+    await retry.click()
+    await expect(retry).toBeVisible()
+    await page.unroute(url)
+    await retry.click()
+    await expect.poll(() => tables.occurrence_states).toEqual(before)
+    await expect(circle(page, 'Reading')).toBeChecked()
   })
 
   test('the rest closes up, with one movement for each group', async ({ page }) => {

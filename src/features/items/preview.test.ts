@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
+import { NO_REPEAT } from '../../../shared/repeatChoices'
 import type { ItemDraft } from './draft'
-import { createPreview } from './preview'
+import { createPreview, toAlone, toSeries } from './preview'
 
 const DRAFT: ItemDraft = {
   categoryId: 'c1',
@@ -19,6 +20,7 @@ const DRAFT: ItemDraft = {
     endDate: '2026-12-26',
     endTime: '11:00',
   },
+  repeat: NO_REPEAT,
   alerts: [],
 }
 const preview = (change: Partial<ItemDraft>, schedule: Partial<ItemDraft['schedule']> = {}) =>
@@ -53,4 +55,23 @@ test('an end before the start is drawn as a short item', () => {
 
 test('a date that no item can have is not drawn', () => {
   expect(preview({}, { startDate: '1900-01-01' })).toBeNull()
+})
+
+const state = (occurrence_key: string, completed_at: string | null) => ({
+  occurrence_key,
+  completed_at,
+  is_cancelled: false,
+})
+
+test('the completion goes along with the open occurrence, and with the first one of a new series', () => {
+  const item = preview({ repeat: { choice: 'daily', weekdays: [], until: null } })
+  if (!item) throw new Error('No preview')
+  const [first, second] = ['2026-12-20T05:00:00Z', '2026-12-21T05:00:00Z']
+  const series = { ...item, states: [state('2026-12-26', first), state('2026-12-27', second)] }
+  expect(toAlone(series, '2026-12-27').states).toEqual([state('single', second)])
+  expect(toAlone(series, '2026-12-28').states).toEqual([])
+  expect(toSeries(series)).toBe(series)
+  expect(toSeries({ ...item, states: [state('single', first)] }).states).toEqual([
+    state('2026-12-26', first),
+  ])
 })

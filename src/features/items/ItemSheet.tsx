@@ -15,8 +15,10 @@ import { PickerGroup } from '../../components/PickerGroup'
 import { SheetButton, SheetPage } from '../../components/SheetPage'
 import { AlertRows } from './AlertRows'
 import { CalendarDot } from './CalendarDot'
+import { repeats } from './draft'
 import { PRIORITIES } from './priorities'
-import { FAILURES, type ItemFormState } from './useItemForm'
+import { RepeatRows } from './RepeatRows'
+import { FAILURES, type AskScope, type ItemFormState } from './useItemForm'
 
 function ErrorText({ children }: { children: ReactNode }) {
   return (
@@ -27,7 +29,7 @@ function ErrorText({ children }: { children: ReactNode }) {
 }
 
 /** The form as a sheet, as on an iPhone. */
-export function ItemSheet({ form }: { form: ItemFormState }) {
+export function ItemSheet({ form, askScope }: { form: ItemFormState; askScope: AskScope }) {
   const { item, context, message, control, register, handleSubmit, formState, guard, save } = form
   const { category, calendarOptions, schedule, alerts, original, isWrongEnd, setPriority } = form
   const { changeSchedule, changeCategory, changeAlerts } = form
@@ -37,6 +39,13 @@ export function ItemSheet({ form }: { form: ItemFormState }) {
   const [categoryId, priority] = useWatch({ control, name: ['categoryId', 'priority'] })
   const formId = useId()
   const [isLocked, setIsLocked] = useState(false)
+  /** The button that gets the focus back after Cancel, as soon as it can be used again */
+  const cancelledBy = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (isSubmitting) return
+    cancelledBy.current?.focus({ preventScroll: true })
+    cancelledBy.current = null
+  }, [isSubmitting])
 
   const titleField = register('title')
   const titleInput = useRef<HTMLInputElement | null>(null)
@@ -62,8 +71,14 @@ export function ItemSheet({ form }: { form: ItemFormState }) {
         const unlock = () => {
           setIsLocked(false)
         }
+        const { submitter } = event.nativeEvent
+        const ask: AskScope = async (question) => {
+          const scope = await askScope(question)
+          if (scope === null) cancelledBy.current = submitter
+          return scope
+        }
         void handleSubmit(async (draft) => {
-          if (!(await save(draft))) unlock()
+          if (!(await save(draft, ask))) unlock()
         }, unlock)(event)
       }}
       onKeyDown={(event) => {
@@ -230,10 +245,19 @@ export function ItemSheet({ form }: { form: ItemFormState }) {
               </FormGroup>
             )}
 
+            <RepeatRows
+              repeat={form.repeat}
+              startDate={schedule.startDate}
+              canRepeat={form.canRepeat}
+              error={errors.repeat?.message}
+              onChange={form.changeRepeat}
+            />
+
             <AlertRows
               key={type}
               alerts={alerts}
               schedule={schedule}
+              repeats={repeats(form)}
               timezone={timezone}
               allDayTime={allDayAlertTime}
               now={now}

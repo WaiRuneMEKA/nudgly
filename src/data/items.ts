@@ -12,8 +12,15 @@ import type { Reminder } from '../../shared/alerts'
 import type { OccurrenceState } from '../../shared/recurrence'
 import type { Database } from '../lib/database.types'
 import type { AppClient } from '../lib/supabase'
-import { ConflictError, DataError, NotFoundError } from './errors'
+import { ConflictError, DataError, isLost, NotFoundError } from './errors'
 import { queryKeys } from './keys'
+import { SAVE_KEY, startReading, waitForSaves, waitForSavesIn } from './pendingSaves'
+import {
+  countReplacements,
+  followReplacements,
+  hasOccurrence,
+  type OccurrenceAddress,
+} from './replacedOccurrences'
 import { PAGE_SIZE, readAll, send } from './request'
 
 type Row = Database['public']['Tables']['items']['Row']
@@ -38,18 +45,6 @@ export type ItemChange = Partial<Fields> & {
   /** rev and updated_at of the item that the user started to edit. */
   expected_rev: number
   expected_updated_at: string
-}
-
-export type Scope = 'this_only' | 'all_future'
-
-export interface OccurrenceEdit {
-  itemId: string
-  key: string
-  scope: Scope
-  expectedRev: number
-  expectedUpdatedAt: string
-  /** The schedule is the new one of this occurrence. */
-  fields: Schedule & Partial<Fields>
 }
 
 function groupByItem<T extends { item_id: string }>(rows: T[]): Map<string, T[]> {
@@ -145,7 +140,19 @@ async function loadItems(
 export function itemsQuery(client: AppClient) {
   return queryOptions({
     queryKey: queryKeys.items,
-    queryFn: ({ signal }) => loadItems(client, signal),
+    async queryFn({ signal, client: queryClient }) {
+      for (;;) {
+        const endReading = startReading()
+        const items = await loadItems(client, signal)
+        const known = queryClient.getQueryData<ItemWithDetails[]>(queryKeys.items)
+        const getRev = (list: ItemWithDetails[], itemId: string) =>
+          list.find(({ id }) => id === itemId)?.rev
+        const isChanged = (id: string) => known !== undefined && getRev(known, id) !== getRev(items, id)
+        if (!signal.aborted && (await waitForSavesIn(queryClient, isChanged))) continue
+        if (!signal.aborted) endReading()
+        return items
+      }
+    },
   })
 }
 
@@ -158,34 +165,49 @@ export async function loadItem(
 }
 
 /** Also after a failure, because a conflict means that the loaded items are old. */
-const refresh = ({ client }: MutationFunctionContext) =>
+export const refresh = ({ client }: MutationFunctionContext) =>
   client.invalidateQueries({ queryKey: queryKeys.items })
 
 /** The mutations below return the changed items, the one that was edited first. */
-type ChangedItems = Item[]
+export type ChangedItems = Item[]
 
 export const isOlder = (a: Item, b: Item) =>
   a.rev < b.rev || (a.rev === b.rev && Date.parse(a.updated_at) < Date.parse(b.updated_at))
 
-/**
- * Puts a version of an item into the cache, so that the screen and the next change have it at once.
- * Everything in it must belong to its rev. A newer rev beside older alerts would let the next form
- * overwrite another device without a conflict.
- */
-async function storeItem(client: QueryClient, item: ItemWithDetails) {
-  // An answer that is on its way can be from before the change.
-  await client.cancelQueries({ queryKey: queryKeys.items })
-  client.setQueryData<ItemWithDetails[]>(queryKeys.items, (items) => {
-    const previous = items?.find(({ id }) => id === item.id)
-    if (!items || (previous && isOlder(item, previous))) return items
-    if (item.deleted_at !== null) return items.filter((other) => other !== previous)
-    return previous
-      ? items.map((other) => (other === previous ? item : other))
-      : [...items, item]
-  })
+function withItem(items: ItemWithDetails[], item: ItemWithDetails): ItemWithDetails[] {
+  const previous = items.find(({ id }) => id === item.id)
+  if (previous && isOlder(item, previous)) return items
+  if (item.deleted_at !== null) return items.filter((other) => other !== previous)
+  return previous ? items.map((other) => (other === previous ? item : other)) : [...items, item]
 }
 
-const getCachedItem = (client: QueryClient, itemId: string) =>
+/**
+ * Deletions of occurrences whose answer was lost, with the rev that they were for. A name starts with the id
+ * of the item. They are forgotten when another change of that item succeeds, and at the end of the session.
+ */
+let lostDeletions: ReadonlyMap<string, number> = new Map()
+export function forgetLostDeletions(ids?: readonly string[]) {
+  lostDeletions = new Map(
+    [...lostDeletions].filter(([name]) => ids?.every((id) => !name.startsWith(id)) ?? false),
+  )
+}
+
+/**
+ * Puts versions of items into the cache in one step, so that the screen and the next change have them at
+ * once. Everything in one must belong to its rev. A newer rev beside older alerts would let the next form
+ * overwrite another device without a conflict.
+ */
+export async function storeItems(client: QueryClient, ...changed: ItemWithDetails[]) {
+  forgetLostDeletions(changed.map(({ id }) => id))
+  // An answer that is on its way can be from before the change.
+  await client.cancelQueries({ queryKey: queryKeys.items })
+  client.setQueryData<ItemWithDetails[]>(
+    queryKeys.items,
+    (items) => items && changed.reduce(withItem, items),
+  )
+}
+
+export const getCachedItem = (client: QueryClient, itemId: string) =>
   client
     .getQueryData<ItemWithDetails[]>(queryKeys.items)
     ?.find(({ id }) => id === itemId)
@@ -217,14 +239,14 @@ export function hasSameFields(a: Fields, b: Fields): boolean {
   )
 }
 
-const MAX_TRIES = 3
+export const MAX_TRIES = 3
 
 interface Change {
   client: AppClient
   /** What the user has seen. When only the rev is newer, it can be changed all the same. */
   isKnown: (version: ItemWithDetails) => boolean
   /** Whether nothing is left to do, because an earlier try arrived. */
-  isDone: (version: ItemWithDetails) => boolean
+  isDone: (version: ItemWithDetails) => boolean | Promise<boolean>
   request: (version: ItemWithDetails) => Promise<ItemWithDetails>
 }
 
@@ -233,7 +255,7 @@ interface Change {
  * again when only the rev is newer, for example because a task was completed meanwhile. A
  * ConflictError therefore means that something would be lost.
  */
-async function changeItem(
+export async function changeItem(
   version: ItemWithDetails,
   { client, isKnown, isDone, request }: Change,
 ): Promise<ItemWithDetails> {
@@ -244,20 +266,80 @@ async function changeItem(
       if (!(error instanceof ConflictError) || tries === MAX_TRIES) throw error
       const latest = await loadItem(client, version.id)
       if (!latest) throw new NotFoundError('PT404')
-      if (isDone(latest)) return latest
+      if (await isDone(latest)) return latest
       if (!isKnown(latest)) throw error
       version = latest
     }
   }
 }
 
-const getOnly = (rows: ChangedItems): Item => {
+/** Like changeItem, but when the answer to it is lost, it looks once whether the change has arrived. */
+async function changeAndLook(version: ItemWithDetails, change: Change): Promise<ItemWithDetails> {
+  try {
+    return await changeItem(version, change)
+  } catch (error) {
+    if (!isLost(error)) throw error
+    const latest = await loadItem(change.client, version.id).catch(() => undefined)
+    if (latest && (await change.isDone(latest))) return latest
+    throw error
+  }
+}
+
+/**
+ * Whether the last change of a series has given occurrences to another item. That one is created in the
+ * same transaction, so both have the same time. A deletion creates nothing.
+ */
+async function hasSplit(client: AppClient, { rev_changed_at }: Item): Promise<boolean> {
+  const rows = await send(
+    client.from('items').select('id').eq('created_at', rev_changed_at).limit(1),
+  )
+  return rows.length > 0
+}
+
+/**
+ * For deleting an occurrence. When it is gone already, that counts as done only if the lost request of an
+ * earlier try has done it, and is a NotFoundError otherwise: Undo would bring it back beside what an edit
+ * has made of it. Such a request has raised the rev once, and nothing has changed the item since.
+ */
+export async function deleteOwn(
+  version: ItemWithDetails,
+  /** The same for every try to delete the same thing */
+  name: string,
+  { request, isDone, ...change }: Change,
+): Promise<ItemWithDetails> {
+  const isOwn = async (latest: ItemWithDetails) => {
+    if (!(await isDone(latest))) {
+      if (latest.deleted_at !== null) throw new NotFoundError('PT404')
+      return false
+    }
+    const lostRev = lostDeletions.get(name)
+    const canBeOwn = lostRev !== undefined && latest.rev === lostRev + 1
+    if (!canBeOwn || (await hasSplit(change.client, latest))) throw new NotFoundError('PT404')
+    return true
+  }
+  if (await isOwn(version)) return version
+  return changeAndLook(version, {
+    ...change,
+    isDone: isOwn,
+    async request(current) {
+      try {
+        return await request(current)
+      } catch (error) {
+        // An earlier one was for an older version, in which it was not deleted, so it has not arrived.
+        if (isLost(error)) lostDeletions = new Map([...lostDeletions, [name, current.rev]])
+        throw error
+      }
+    },
+  })
+}
+
+export const getOnly = (rows: ChangedItems): Item => {
   const [row] = rows
   if (!row) throw new NotFoundError('PT404')
   return row
 }
 
-/** Creates an item, or changes one without repeats, exactly as told. Forms use saveFormMutation. */
+/** Creates an item, or changes all of one, exactly as told. Forms use saveFormMutation. */
 export function saveItemMutation(client: AppClient) {
   return mutationOptions({
     mutationFn: (payload: NewItem | ItemChange) => sendItem(client, payload),
@@ -268,7 +350,7 @@ export function saveItemMutation(client: AppClient) {
   })
 }
 
-const sendItem = (client: AppClient, payload: NewItem | ItemChange) =>
+export const sendItem = (client: AppClient, payload: NewItem | ItemChange) =>
   send(client.rpc('save_item', { payload }).overrideTypes<ChangedItems, { merge: false }>())
 
 export interface FormSave {
@@ -279,20 +361,25 @@ export interface FormSave {
   tried: readonly Fields[]
 }
 
-const UNIQUE_VIOLATION = '23505'
+export const UNIQUE_VIOLATION = '23505'
 
 /** Saves a form. A lost answer never creates an item twice or looks like a change by someone else. */
 export function saveFormMutation(client: AppClient) {
   return mutationOptions({
+    mutationKey: SAVE_KEY,
     async mutationFn(
       { item, fields, tried }: FormSave,
       { client: queryClient },
     ): Promise<ItemWithDetails> {
       const { reminders } = fields
       const base = 'rev' in item ? item : undefined
-      const isKnown = (version: ItemWithDetails) =>
-        version.deleted_at === null &&
-        [fields, ...tried, ...(base ? [base] : [])].some((known) => hasSameFields(known, version))
+      const isKnown = (version: ItemWithDetails) => {
+        // Moving it to the trash raises the rev, so the server calls that a conflict.
+        if (version.deleted_at !== null) throw new NotFoundError('PT404')
+        return [fields, ...tried, ...(base ? [base] : [])].some((known) =>
+          hasSameFields(known, version),
+        )
+      }
       const isDone = (version: ItemWithDetails) =>
         version.deleted_at === null && hasSameFields(fields, version)
 
@@ -327,9 +414,43 @@ export function saveFormMutation(client: AppClient) {
         },
       })
     },
-    onSuccess: (item, _save, _result, context) => storeItem(context.client, item),
+    onSuccess: (item, _save, _result, context) => storeItems(context.client, item),
     onSettled: (_data, _error, _save, _result, context) => {
       void refresh(context)
+    },
+  })
+}
+
+export interface Deletion {
+  item: ItemWithDetails
+  deleted: boolean
+}
+
+export function setItemDeleted(
+  client: AppClient,
+  queryClient: QueryClient,
+  { item, deleted }: Deletion,
+  apply = deleted ? changeAndLook : changeItem,
+): Promise<ItemWithDetails> {
+  const isKnown = (version: ItemWithDetails) => hasSameFields(version, item)
+  const cached = getCachedItem(queryClient, item.id)
+  return apply(cached && isKnown(cached) ? cached : item, {
+    client,
+    isKnown,
+    isDone: (version) => (version.deleted_at !== null) === deleted,
+    async request(version) {
+      const row = getOnly(
+        await send(
+          client
+            .rpc('set_item_deleted', {
+              p_item_id: item.id,
+              p_deleted: deleted,
+              p_expected_rev: version.rev,
+            })
+            .overrideTypes<ChangedItems, { merge: false }>(),
+        ),
+      )
+      return { ...row, reminders: version.reminders, states: version.states }
     },
   })
 }
@@ -337,33 +458,8 @@ export function saveFormMutation(client: AppClient) {
 /** Moves an item to the trash, or brings it back. Returns it with what Undo needs. */
 export function setItemDeletedMutation(client: AppClient) {
   return mutationOptions({
-    mutationFn(
-      { item, deleted }: { item: ItemWithDetails; deleted: boolean },
-      { client: queryClient },
-    ) {
-      const isKnown = (version: ItemWithDetails) => hasSameFields(version, item)
-      const cached = getCachedItem(queryClient, item.id)
-      return changeItem(cached && isKnown(cached) ? cached : item, {
-        client,
-        isKnown,
-        isDone: (version) => (version.deleted_at !== null) === deleted,
-        async request(version) {
-          const row = getOnly(
-            await send(
-              client
-                .rpc('set_item_deleted', {
-                  p_item_id: item.id,
-                  p_deleted: deleted,
-                  p_expected_rev: version.rev,
-                })
-                .overrideTypes<ChangedItems, { merge: false }>(),
-            ),
-          )
-          return { ...row, reminders: version.reminders, states: version.states }
-        },
-      })
-    },
-    onSuccess: (item, _change, _result, context) => storeItem(context.client, item),
+    mutationFn: (deletion: Deletion, context) => setItemDeleted(client, context.client, deletion),
+    onSuccess: (item, _change, _result, context) => storeItems(context.client, item),
     onSettled: (_data, _error, _item, _result, context) => {
       void refresh(context)
     },
@@ -374,17 +470,27 @@ export interface Completion {
   itemId: string
   key: string
   completed: boolean
+  /** When it was completed before, for Undo. Otherwise it is completed now. */
+  completedAt?: string
+  /** How many replacements there were at the tap, to find an occurrence that has moved since then */
+  since?: number
 }
+
+/** The tap at the place where its occurrence is now */
+const followTap = <Tap extends Completion>(tap: Tap): Tap & OccurrenceAddress => ({
+  ...tap,
+  ...followReplacements({ id: tap.itemId, key: tap.key }, tap.since ?? countReplacements()),
+})
 
 function withCompletion(
   states: readonly OccurrenceState[],
-  { key, completed }: Completion,
+  { key, completed, completedAt }: Omit<Completion, 'itemId' | 'since'>,
   time: number,
 ): OccurrenceState[] {
   const others = states.filter(({ occurrence_key }) => occurrence_key !== key)
   if (!completed) return others
   const previous = states.find(({ occurrence_key }) => occurrence_key === key)
-  const completed_at = previous?.completed_at ?? new Date(time).toISOString()
+  const completed_at = previous?.completed_at ?? completedAt ?? new Date(time).toISOString()
   return [...others, { occurrence_key: key, completed_at, is_cancelled: false }]
 }
 
@@ -396,21 +502,36 @@ export function setCompletedMutation(client: AppClient) {
     mutationKey: COMPLETION_KEY,
     // One after the other, so that the last tap wins.
     scope: { id: 'set-completed' },
-    mutationFn: (occurrence: Completion) =>
-      send(
+    async mutationFn(tap: Completion, { client: queryClient }) {
+      let occurrence = followTap(tap)
+      // The item that has it after that can be on its way too.
+      for (let waitedId = ''; waitedId !== occurrence.id;) {
+        waitedId = occurrence.id
+        await waitForSaves(queryClient, waitedId, tap.since)
+        occurrence = followTap(tap)
+      }
+      const { id, key, completed, completedAt } = occurrence
+      if (id !== tap.itemId || key !== tap.key) {
+        const item = getCachedItem(queryClient, id)
+        if (!item || !hasOccurrence(item, key)) throw new NotFoundError('')
+      }
+      const [row] = await send(
         client
           .rpc('set_occurrence_completed', {
-            p_item_id: occurrence.itemId,
-            p_key: occurrence.key,
-            p_completed: occurrence.completed,
+            p_item_id: id,
+            p_key: key,
+            p_completed: completed,
+            ...(completedAt !== undefined && { p_completed_at: completedAt }),
           })
           .overrideTypes<ChangedItems, { merge: false }>(),
-      ),
-    async onSuccess([row], occurrence, _result, { client: queryClient }) {
+      )
+      return { row, occurrence }
+    },
+    async onSuccess({ row, occurrence }, _tap, _result, { client: queryClient }) {
       await queryClient.cancelQueries({ queryKey: queryKeys.items })
       queryClient.setQueryData<ItemWithDetails[]>(queryKeys.items, (items) =>
         items?.map((item) => {
-          if (item.id !== occurrence.itemId || (row && isOlder(row, item))) return item
+          if (item.id !== occurrence.id || (row && isOlder(row, item))) return item
           // Without the new rev: it can include a change by another device that is not here yet. The
           // old one only makes the next change look at the server first.
           return { ...item, states: withCompletion(item.states, occurrence, Date.now()) }
@@ -437,55 +558,16 @@ export function useItems(client: AppClient) {
   const { data } = query
   const items = useMemo(() => {
     if (!data || taps.length === 0) return data
+    const current = taps.map(followTap)
     return data.map((item) => {
-      const own = taps.filter(({ itemId }) => itemId === item.id)
+      const own = current.filter(({ id }) => id === item.id)
       if (own.length === 0) return item
       const states = own.reduce<OccurrenceState[]>(
-        (current, tap) => withCompletion(current, tap, tap.time),
+        (states, tap) => withCompletion(states, tap, tap.time),
         item.states,
       )
       return { ...item, states }
     })
   }, [data, taps])
   return { query, items }
-}
-
-export function editOccurrenceMutation(client: AppClient) {
-  return mutationOptions({
-    mutationFn: (edit: OccurrenceEdit) =>
-      send(
-        client
-          .rpc('edit_occurrence', {
-            p_item_id: edit.itemId,
-            p_key: edit.key,
-            p_scope: edit.scope,
-            p_expected_rev: edit.expectedRev,
-            p_expected_updated_at: edit.expectedUpdatedAt,
-            payload: edit.fields,
-          })
-          .overrideTypes<ChangedItems, { merge: false }>(),
-      ),
-    onSettled: (_data, _error, _edit, _result, context) => refresh(context),
-  })
-}
-
-/**
- * To undo this_only, see setItemDeletedMutation when the returned item is in the trash. To undo
- * all_future, save the item with the rrule that it had before.
- */
-export function deleteOccurrenceMutation(client: AppClient) {
-  return mutationOptions({
-    mutationFn: (occurrence: { itemId: string; key: string; scope: Scope; expectedRev: number }) =>
-      send(
-        client
-          .rpc('delete_occurrence', {
-            p_item_id: occurrence.itemId,
-            p_key: occurrence.key,
-            p_scope: occurrence.scope,
-            p_expected_rev: occurrence.expectedRev,
-          })
-          .overrideTypes<ChangedItems, { merge: false }>(),
-      ),
-    onSettled: (_data, _error, _occurrence, _result, context) => refresh(context),
-  })
 }

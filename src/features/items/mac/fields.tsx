@@ -13,7 +13,7 @@ export function Group({ children }: { children: ReactNode }) {
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-[26px] items-start">
-      <span aria-hidden className="w-18 shrink-0 pr-2.5 text-right leading-[26px] text-label-2">
+      <span aria-hidden className="w-21 shrink-0 pr-1.5 text-right leading-[26px] whitespace-nowrap text-label-2">
         {label}:
       </span>
       <div className="flex min-h-[26px] min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
@@ -66,6 +66,7 @@ interface SelectProps {
   /** Instead of the name of the chosen option */
   children?: ReactNode
   hasButton?: boolean
+  disabled?: boolean
 }
 
 const renderOption = ({ value, label }: SelectOption) => (
@@ -75,11 +76,19 @@ const renderOption = ({ value, label }: SelectOption) => (
 )
 
 /** A native menu below our own text, which looks the same everywhere. */
-export function Select({ label, value, options, onChange, children, hasButton }: SelectProps) {
+export function Select({
+  label,
+  value,
+  options,
+  onChange,
+  children,
+  hasButton,
+  disabled,
+}: SelectProps) {
   const all = options.flatMap((option) => ('group' in option ? option.options : option))
   return (
     <span
-      className={`relative flex min-w-0 items-center gap-1 rounded-[5px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${hasButton ? 'h-[22px] shrink-0 bg-control px-1.5' : 'min-h-[22px] px-1'}`}
+      className={`relative flex min-w-0 items-center gap-1 rounded-[5px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${hasButton ? 'h-[22px] shrink-0 bg-control px-1.5' : 'min-h-[26px] px-1'} ${disabled ? 'text-label-3' : ''}`}
     >
       <span aria-hidden className="flex min-w-0 items-center">
         {children ?? (
@@ -92,6 +101,7 @@ export function Select({ label, value, options, onChange, children, hasButton }:
       <select
         aria-label={label}
         value={value}
+        disabled={disabled}
         onChange={(event) => {
           onChange(event.target.value)
         }}
@@ -115,10 +125,13 @@ export function Select({ label, value, options, onChange, children, hasButton }:
 export function DateSummary({
   date,
   time,
+  repeat,
   onOpen,
 }: {
   date: string
   time: string
+  /** Null when it does not repeat */
+  repeat: string | null
   onOpen: () => void
 }) {
   const id = useId()
@@ -126,15 +139,16 @@ export function DateSummary({
     <button
       type="button"
       aria-expanded={false}
-      aria-label={`Date and time: ${date}${time === '' ? '' : `, ${time}`}`}
+      aria-label={`Date and time: ${[date, time, repeat].filter(Boolean).join(', ')}`}
       aria-describedby={id}
       onClick={onOpen}
       className="-mx-2.5 flex min-h-[34px] w-[calc(100%+20px)] flex-wrap items-center gap-x-2 rounded-[10px] px-2.5 py-1.5 text-left"
     >
       <span>{date}</span>
       {time !== '' && <span className="tabular-nums in-data-[place=panel]:ml-auto">{time}</span>}
+      {repeat !== null && <span className="w-full pt-0.5 text-label-2">{repeat}</span>}
       <span id={id} hidden>
-        Opens the fields for the date, the time and the alerts
+        Opens the fields for the date, the time, repeating and the alerts
       </span>
     </button>
   )

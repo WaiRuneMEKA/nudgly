@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createSampleData, type Tables } from './sampleData.ts'
-import { mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
+import { loseAnswer, mockSupabase, startSignedIn, SUPABASE_URL } from './supabase.ts'
 
 const SIZE = { width: 1440, height: 903 }
 const PHONE = { width: 402, height: 874 }
@@ -73,6 +73,19 @@ async function openItem(page: Page, number: number) {
   })
   await entry(page, number).nth(Math.max(inSight, 0)).click()
   await expect(popover(page)).toBeVisible()
+}
+
+const scopeQuestion = (page: Page) =>
+  page.getByRole('dialog', { name: 'This is a repeating event.', exact: true })
+
+/** Opens the exam and loads the version of another device, in which it is on every day. */
+async function openAsSeries(page: Page, tables: Tables) {
+  await openItem(page, EXAM)
+  changeElsewhere(tables, EXAM, { rrule: 'FREQ=DAILY' })
+  await field(page, 'Title').fill('Typed')
+  await field(page, 'Title').press('Enter')
+  await popover(page).getByRole('button', { name: 'Load New Version' }).click()
+  await expect(popover(page).getByRole('alert')).toContainText('This is the new version')
 }
 
 const answer = (page: Page, status: number, json: object) =>
@@ -690,6 +703,79 @@ test.describe('saving', () => {
     expect(getItem(tables, EXAM)).toMatchObject({ title: 'Typed', location: 'Elsewhere' })
   })
 
+  test('an item that became a series elsewhere asks what is meant', async ({ page }) => {
+    const { tables } = await open(page)
+    await openItem(page, EXAM)
+    changeElsewhere(tables, EXAM, { rrule: 'FREQ=WEEKLY;BYDAY=TU' })
+    await field(page, 'Title').fill('Typed')
+    await field(page, 'Title').press('Enter')
+    await popover(page).getByRole('button', { name: 'Load New Version' }).click()
+    await expand(page)
+    await expect(field(page, 'Repeat')).toHaveValue('weekly')
+    await field(page, 'Title').press('Enter')
+    const scopes = page.getByRole('dialog', { name: 'This is a repeating event.', exact: true })
+    await scopes.getByRole('button', { name: 'Cancel' }).click()
+    await expect(field(page, 'Title')).toHaveValue('Typed')
+    await expect(field(page, 'Title')).toBeFocused()
+    expect(getItem(tables, EXAM).title).toBe('Mock exam')
+
+    await field(page, 'Title').press('Enter')
+    await scopes.getByRole('button', { name: 'Save for All Future Events' }).click()
+    await expect(popover(page)).toHaveCount(0)
+    expect(getItem(tables, EXAM)).toMatchObject({ title: 'Typed', rrule: 'FREQ=WEEKLY;BYDAY=TU' })
+  })
+
+  test('deleting an item that became a series elsewhere', async ({ page }) => {
+    const { tables } = await open(page)
+    await openItem(page, EXAM)
+    changeElsewhere(tables, EXAM, { rrule: 'FREQ=WEEKLY;BYDAY=TU' })
+    await field(page, 'Title').fill('Typed')
+    await field(page, 'Title').press('Enter')
+    await popover(page).getByRole('button', { name: 'Load New Version' }).click()
+    const count = tables.occurrence_states.length
+    await popover(page).getByRole('button', { name: 'Delete Event' }).click()
+    await question(page).getByRole('button', { name: 'Delete Event' }).click()
+    await page
+      .getByRole('dialog', { name: /This is a repeating event\.$/ })
+      .getByRole('button', { name: 'Delete This Event Only' })
+      .click()
+    await expect(popover(page)).toHaveCount(0)
+    expect(getItem(tables, EXAM).deleted_at).toBeNull()
+    expect(tables.occurrence_states).toHaveLength(count + 1)
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => tables.occurrence_states.length).toBe(count)
+  })
+
+  test('the question for the scope stays when the window gets narrow and wide', async ({ page }) => {
+    const { tables, requests } = await open(page)
+    await openAsSeries(page, tables)
+    await field(page, 'Title').press('Enter')
+    await expect(scopeQuestion(page)).toBeVisible()
+    await page.setViewportSize(PHONE)
+    await expect(page.getByRole('heading', { name: 'Edit Event' })).toBeVisible()
+    await expect(scopeQuestion(page)).toBeVisible()
+    await scopeQuestion(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(scopeQuestion(page)).toHaveCount(0)
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Typed')
+
+    // It can be asked again, and answered in the other layout.
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect(scopeQuestion(page)).toBeVisible()
+    await page.setViewportSize(SIZE)
+    await expect(popover(page)).toBeVisible()
+    await scopeQuestion(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(popover(page).locator('form')).toHaveAttribute('aria-busy', 'false')
+    expect(requests.join()).not.toContain('edit_occurrence')
+
+    await field(page, 'Title').press('Enter')
+    await expect(scopeQuestion(page)).toBeVisible()
+    await page.setViewportSize(PHONE)
+    await scopeQuestion(page).getByRole('button', { name: 'Save for All Future Events' }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveCount(0)
+    expect(getItem(tables, EXAM)).toMatchObject({ title: 'Typed', rrule: 'FREQ=DAILY' })
+    expect(requests.filter((name) => name.endsWith('edit_occurrence'))).toHaveLength(1)
+  })
+
   test('typed text stays after loading a new version, also while the list is old', async ({
     page,
   }) => {
@@ -855,7 +941,7 @@ test.describe('saving', () => {
     await field(page, 'Notes').fill('Do not lose this')
     changeElsewhere(tables, EXAM, { deleted_at: '2026-12-23T04:00:00+00:00' })
     await cell(page, '2026-12-10').click({ position: { x: 60, y: 90 } })
-    await expect(popover(page).getByRole('alert')).toContainText('deleted on another device')
+    await expect(popover(page).getByRole('alert')).toContainText('changed or deleted on another device')
     await expect(field(page, 'Notes')).toHaveValue('Do not lose this')
   })
 
@@ -898,7 +984,7 @@ test.describe('deleting', () => {
     expect(getItem(tables, EXAM).deleted_at).toBeNull()
   })
 
-  test('with the key, but not while typing and not a series', async ({ page }) => {
+  test('with the key, but not while typing, and a series asks first', async ({ page }) => {
     const { tables } = await open(page)
     await openItem(page, EXAM)
     await field(page, 'Location').fill('Hall 5')
@@ -921,8 +1007,11 @@ test.describe('deleting', () => {
     await openItem(page, GARDEN)
     await page.keyboard.press('Backspace')
     await expect(popover(page)).toBeVisible()
+    await expect(question(page)).toHaveCount(0)
     await page.keyboard.press('Escape')
+    await expect(popover(page)).toHaveCount(0)
     await page.keyboard.press('Backspace')
+    await question(page).getByRole('button', { name: 'Cancel' }).click()
     await expect(entry(page, GARDEN).first()).toBeVisible()
     expect(getItem(tables, GARDEN).deleted_at).toBeNull()
   })
@@ -950,6 +1039,74 @@ test.describe('deleting', () => {
     await question(page).getByRole('button', { name: 'Delete Event' }).click()
     await expect(popover(page)).toHaveCount(0)
     expect(getItem(tables, EXAM).deleted_at).not.toBeNull()
+  })
+
+  test.describe('an occurrence after a lost answer', () => {
+    /** Opens a series on every day at its first occurrence, and moves that by a day without an answer. */
+    async function moveWithoutAnswer(page: Page, scope: string) {
+      const { tables } = await open(page)
+      await openAsSeries(page, tables)
+      await expand(page)
+      const start = field(page, 'Start date')
+      await start.click()
+      await start.press('ArrowDown')
+      await start.press('Tab')
+      await loseAnswer(page, 'edit_occurrence')
+      await field(page, 'Title').press('Enter')
+      await scopeQuestion(page).getByRole('button', { name: scope }).click()
+      await expect(popover(page).getByRole('alert')).toContainText('Check your connection')
+      return tables
+    }
+    async function remove(page: Page, scope: string) {
+      await popover(page).getByRole('button', { name: 'Delete Event' }).click()
+      await question(page).getByRole('button', { name: 'Delete Event' }).click()
+      await page
+        .getByRole('dialog', { name: /This is a repeating event\.$/ })
+        .getByRole('button', { name: scope })
+        .click()
+    }
+    const getCancelled = (tables: Tables) =>
+      tables.occurrence_states
+        .filter(({ is_cancelled }) => is_cancelled)
+        .map(({ item_id, occurrence_key }) => [item_id, occurrence_key])
+
+    test('all future: deletes the open one, and not the next', async ({ page }) => {
+      const tables = await moveWithoutAnswer(page, 'Save for All Future Events')
+      const { start_at } = getItem(tables, EXAM)
+      const day = String(start_at).slice(0, 10)
+      expect(['2026-12-28', '2026-12-30']).toContain(day)
+      await remove(page, 'Delete This Event Only')
+      await expect(popover(page)).toHaveCount(0)
+      expect(getCancelled(tables)).toEqual([[getId(EXAM), day]])
+      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await expect.poll(() => getCancelled(tables)).toEqual([])
+    })
+
+    test('this only: deletes the item that it has become', async ({ page }) => {
+      const tables = await moveWithoutAnswer(page, 'Save for This Event Only')
+      const created = tables.items.at(-1)
+      expect(created).toMatchObject({ title: 'Typed', rrule: null })
+      const cancelled = getCancelled(tables)
+      // The later ones are in the series, which this one has left.
+      await remove(page, 'Delete All Future Events')
+      await expect(popover(page).getByRole('alert')).toContainText('changed on another device')
+      expect(created?.deleted_at).toBeNull()
+      expect(getItem(tables, EXAM)).toMatchObject({ rrule: 'FREQ=DAILY', deleted_at: null })
+
+      await remove(page, 'Delete This Event Only')
+      await expect(popover(page)).toHaveCount(0)
+      expect(tables.items.find(({ id }) => id === created?.id)?.deleted_at).not.toBeNull()
+      expect(getCancelled(tables)).toEqual(cancelled)
+    })
+
+    test('nothing is deleted when someone else has changed it since', async ({ page }) => {
+      const tables = await moveWithoutAnswer(page, 'Save for All Future Events')
+      changeElsewhere(tables, EXAM, { location: 'Elsewhere' })
+      await remove(page, 'Delete This Event Only')
+      await expect(popover(page).getByRole('alert')).toContainText('changed on another device')
+      expect(getCancelled(tables)).toEqual([])
+      expect(getItem(tables, EXAM).deleted_at).toBeNull()
+    })
   })
 
   test('a click outside while it is deleted saves nothing', async ({ page }) => {
@@ -1314,9 +1471,22 @@ test.describe('addresses', () => {
   })
 
   test('of an occurrence, and of items that cannot be found', async ({ page }) => {
-    await open(page, `/items/${getId(GARDEN)}?occurrence=2027-02-06`)
+    await open(page, `/items/${getId(GARDEN)}?occurrence=2027-02-06`, (tables) => {
+      Object.assign(getItem(tables, ROWING), { rrule: 'FREQ=DAILY' })
+      tables.occurrence_states.push({
+        item_id: getId(ROWING),
+        occurrence_key: '2026-12-29',
+        completed_at: null,
+        is_cancelled: true,
+      })
+    })
     await expect(heading(page)).toHaveText('February 2027')
-    await expect(popover(page)).toContainText('Saturday, Feb 6, 2027')
+    await expect(field(page, 'Title')).toHaveValue('Garden club')
+    await expect(popover(page)).toContainText('Feb 6, 2027')
+    // Without a date it is the first one that is left.
+    await page.goto(`/items/${getId(ROWING)}`)
+    await expect(field(page, 'Title')).toHaveValue('Rowing')
+    await expect(popover(page)).toContainText('Dec 30, 2026')
     await page.goto(`/items/${getId(99)}`)
     await expect(popover(page)).toContainText('This item no longer exists.')
     // In the middle, because there is nothing to point at.
@@ -1490,7 +1660,7 @@ test.describe('the calendar follows the item', () => {
     await search(page, 'Botany')
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL('/month/2027-03-10')
-    await page.keyboard.press('t')
+    await page.keyboard.press('h')
     await expect(page).toHaveURL(MONTH)
     await expect(heading(page)).toHaveText('December 2026')
     await page.goBack()
@@ -1621,14 +1791,13 @@ test.describe('the files of the calendar', () => {
   })
 })
 
-test('a series can be read and its tasks completed, but not changed', async ({ page }) => {
+test('a series closes without a question when nothing was changed, and its tasks can be completed', async ({ page }) => {
   const { tables, requests } = await open(page, MONTH, (tables) => {
     Object.assign(getItem(tables, ESSAY), { rrule: 'FREQ=WEEKLY;BYDAY=WE' })
   })
   await openItem(page, GARDEN)
-  await expect(popover(page).getByRole('heading', { name: 'Garden club' })).toBeVisible()
-  await expect(popover(page).getByRole('textbox')).toHaveCount(0)
-  await expect(popover(page).getByRole('button', { name: /Delete/ })).toHaveCount(0)
+  await expect(field(page, 'Title')).toHaveValue('Garden club')
+  await expect(popover(page).getByRole('button', { name: 'Delete Event' })).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(popover(page)).toHaveCount(0)
   await openItem(page, ESSAY)
@@ -1637,6 +1806,7 @@ test('a series can be read and its tasks completed, but not changed', async ({ p
   await expect(popover(page).getByRole('checkbox')).toBeChecked()
   await expect.poll(() => tables.occurrence_states.length).toBe(count + 1)
   expect(requests).not.toContain(SAVE)
+  expect(requests.join()).not.toContain('edit_occurrence')
 })
 
 test.describe('dragging', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  getFirstOccurrence,
   getOccurrences,
   getOccurrencesByDate,
   getUndatedOccurrence,
@@ -69,6 +70,17 @@ describe('rules', () => {
     ])
   })
 
+  test('every 2 weeks can count from another weekday', () => {
+    const rrule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,SU;WKST=TH'
+    const item = createAllDay('2027-01-01', { rrule })
+    const expected = ['2027-01-01', '2027-01-03', '2027-01-15', '2027-01-17', '2027-01-29']
+    expect(getKeys(item, '2026-12-01', '2027-01-30')).toEqual(expected)
+    // Another start of the range gives the same dates.
+    for (const [index, date] of expected.entries()) {
+      expect(getKeys(item, date, '2027-01-30')).toEqual(expected.slice(index))
+    }
+  })
+
   test('monthly on day 31 skips shorter months', () => {
     const item = createAllDay('2026-12-31', { rrule: 'FREQ=MONTHLY' })
     const expected = ['2026-12-31', '2027-01-31', '2027-03-31', '2027-05-31', '2027-07-31']
@@ -114,6 +126,22 @@ describe('rules', () => {
     const item = createAllDay('2026-12-29', { rrule: 'FREQ=SECONDLY' })
     expect(() => getKeys(item, '2026-12-01', '2026-12-31')).toThrow('Unknown repeat rule')
   })
+})
+
+test('the first occurrence that is left', () => {
+  const getFirst = (item: ScheduledItem, states: OccurrenceState[] = []) =>
+    getFirstOccurrence(item, states)?.key
+  const daily = createAllDay('2026-12-28', { rrule: 'FREQ=DAILY' })
+  expect(getFirst(daily)).toBe('2026-12-28')
+  expect(getFirst(daily, [cancelled('2026-12-28'), completed('2026-12-29')])).toBe('2026-12-29')
+  expect(getFirst(daily, ['2026-12-28', '2026-12-29', '2026-12-31'].map(cancelled))).toBe('2026-12-30')
+  const yearly = createAllDay('2028-02-29', { rrule: 'FREQ=YEARLY' })
+  expect(getFirst(yearly, ['2028-02-29', '2032-02-29'].map(cancelled))).toBe('2036-02-29')
+  const ending = createAllDay('2026-12-28', { rrule: 'FREQ=DAILY;UNTIL=20261228' })
+  expect(getFirst(ending, [cancelled('2026-12-28')])).toBeUndefined()
+  expect(getFirst({ ...daily, deleted_at: 'x' })).toBeUndefined()
+  expect(getFirst(createAllDay('2026-12-28'))).toBe('single')
+  expect(getFirst(createItem())).toBeUndefined()
 })
 
 describe('local time', () => {

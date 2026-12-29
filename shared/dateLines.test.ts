@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import { getDateLines, getRepeatValue, getScheduleLine } from './dateLines'
+import { getDateLines, getRepeatText, getScheduleLine } from './dateLines'
 import { getOccurrencesByDate, getUndatedOccurrence } from './recurrence'
+import { NO_REPEAT } from './repeatChoices'
 
 const ZONE = 'Asia/Bangkok'
 const ITEM = {
@@ -66,6 +67,25 @@ test.each([
     { ...allDay('2026-12-08'), rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;UNTIL=20270105' },
     ['Tuesday, Dec 8, 2026', 'All day', 'Repeats every 2 weeks until Tue, Jan 5, 2027'],
   ],
+  [
+    'a series on several weekdays',
+    { ...allDay('2026-12-08'), rrule: 'FREQ=WEEKLY;BYDAY=TU,SU' },
+    ['Tuesday, Dec 8, 2026', 'All day', 'Repeats every week on Sun and Tue'],
+  ],
+  [
+    'a series that has another date in its own timezone',
+    {
+      ...task,
+      ...at('2026-12-09T03:00'),
+      timezone: 'Europe/Paris',
+      rrule: 'FREQ=WEEKLY;BYDAY=TU,SU;UNTIL=20270103',
+    },
+    [
+      'Due Wednesday, Dec 9, 2026',
+      'at 3:00',
+      'Repeats every week on Mon and Wed until Mon, Jan 4, 2027',
+    ],
+  ],
 ])('%s', (_name, change, lines) => {
   const item = { ...ITEM, ...change }
   const [occurrence] = getOccurrencesByDate(item, [], '2026-12-01', '2026-12-31')
@@ -108,7 +128,9 @@ test('the long line has the weekday', () => {
 })
 
 test('the value of Repeat', () => {
-  expect(getRepeatValue(null)).toBe('Never')
-  expect(getRepeatValue('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toBe('Every 2 weeks')
-  expect(getRepeatValue('FREQ=DAILY;UNTIL=20261231')).toBe('Every day until Thu, Dec 31, 2026')
+  expect(getRepeatText(NO_REPEAT)).toBe('Never')
+  expect(getRepeatText({ choice: 'biweekly', weekdays: ['MO'], until: null })).toBe('Every 2 weeks')
+  expect(getRepeatText({ choice: 'daily', weekdays: [], until: '2026-12-31' })).toBe(
+    'Every day until Thu, Dec 31, 2026',
+  )
 })

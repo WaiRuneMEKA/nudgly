@@ -2,7 +2,7 @@ import type { View } from './calendarViews.ts'
 
 export type Shortcut =
   | { type: 'view'; view: View }
-  | { type: 'new' | 'today' | 'previous' | 'next' | 'search' | 'escape' | 'delete' }
+  | { type: 'new' | 'tasks' | 'today' | 'previous' | 'next' | 'search' | 'escape' | 'delete' }
 
 /** What a keyboard event says. The code names the place of the key, whatever the language. */
 export interface KeyPress {
@@ -16,7 +16,8 @@ export interface KeyPress {
 
 const LETTERS: Readonly<Record<string, Shortcut>> = {
   n: { type: 'new' },
-  t: { type: 'today' },
+  t: { type: 'tasks' },
+  h: { type: 'today' },
   d: { type: 'view', view: 'day' },
   w: { type: 'view', view: 'week' },
   m: { type: 'view', view: 'month' },

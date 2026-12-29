@@ -10,6 +10,7 @@ import {
   type TaskRow,
 } from '../../../shared/taskList'
 import { useCalendarData } from '../../data/calendarData'
+import { countReplacements } from '../../data/replacedOccurrences'
 import type { VisibleItem } from '../../data/visibleItems'
 import { useNotices, type Notice } from '../../lib/notices'
 import { getDeviceTimezone } from '../../lib/timezone'
@@ -128,10 +129,14 @@ export function useTaskList(scroller: RefObject<HTMLElement | null>): TaskListSt
 
   const toggle = ({ id, item, occurrence: { key, completedAt } }: Row) => {
     const completed = completedAt === null
+    // Of a row that is tapped back, or of the one that Undo brings back
+    const firstTime = kept.find((task) => task.id === id)?.before?.completed_at ?? completedAt
+    const time = firstTime === null ? {} : { completedAt: firstTime }
     const before = item.states.find(({ occurrence_key }) => occurrence_key === key)
     const task = { id, itemId: item.id, key, before }
     keep(task)
-    setCompleted({ itemId: item.id, key, completed })
+    const since = countReplacements()
+    setCompleted({ itemId: item.id, key, completed, ...(completed && time) })
     if (completed === (name === 'Completed')) {
       // It was tapped back, so there is nothing to undo any more.
       const last = lastNotice.current
@@ -145,7 +150,10 @@ export function useTaskList(scroller: RefObject<HTMLElement | null>): TaskListSt
         onPress: () => {
           // The answer to a tap shows a moment later. Until then, the row must not leave.
           if (timers.current.has(id)) keep(task)
-          setCompleted({ itemId: item.id, key, completed: !completed })
+          setCompleted(
+            { itemId: item.id, key, completed: !completed, ...(!completed && time) },
+            since,
+          )
         },
       },
       lastsMs: UNDO_MS,

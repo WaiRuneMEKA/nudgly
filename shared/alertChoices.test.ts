@@ -43,16 +43,18 @@ test('a task without a date has no default alerts', () => {
 test('only alerts that fit the schedule are shown', () => {
   const fixed = createFixedAlert('2026-12-24', '08:15', ZONE)
   const alerts = [createRelativeAlert(5), createAllDayAlert(1, '09:00'), fixed]
-  expect(getFittingAlerts(alerts, event)).toEqual([createRelativeAlert(5), fixed])
-  expect(getFittingAlerts(alerts, { ...event, allDay: true })).toEqual([
+  expect(getFittingAlerts(alerts, event, false)).toEqual([createRelativeAlert(5), fixed])
+  expect(getFittingAlerts(alerts, { ...event, allDay: true }, false)).toEqual([
     createAllDayAlert(1, '09:00'),
     fixed,
   ])
-  expect(getFittingAlerts(alerts, { ...event, kind: 'task', hasDate: false })).toEqual([fixed])
+  expect(getFittingAlerts(alerts, { ...event, kind: 'task', hasDate: false }, false)).toEqual([fixed])
+  // What repeats has no single moment.
+  expect(getFittingAlerts(alerts, event, true)).toEqual([createRelativeAlert(5)])
   // The database writes the same moment in another way.
   const stored = { ...fixed, remind_at: '2026-12-24T01:15:00+00:00' }
   // Both stay while the user turns the wheel of one past the other.
-  expect(getFittingAlerts([fixed, stored], event)).toHaveLength(2)
+  expect(getFittingAlerts([fixed, stored], event, false)).toHaveLength(2)
   expect(uniqueAlerts([fixed, stored])).toHaveLength(1)
 })
 

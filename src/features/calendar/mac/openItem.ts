@@ -8,11 +8,21 @@ export interface OpenItem {
   entryId: string | null
   /** As the form has it, also when that is not saved */
   item: VisibleItem | null
+  /**
+   * Of a series, the key of the occurrence that is open. The item then has the schedule and the state of
+   * this one alone, and the other occurrences stay as they are stored. Null when all of the item is open.
+   */
+  aloneKey: string | null
+  /** The entry of what a try to save has created without an answer. It must not show beside the open one. */
+  copyId: string | null
   /** The days that it covers, or null without a date */
   days: { first: LocalDate; last: LocalDate } | null
   /** Whether something is not saved. Until it is, nothing can be dragged. */
   isChanged: boolean
 }
+
+/** An item that has no place in the calendar */
+export const NO_PLACE = { entryId: null, item: null, aloneKey: null, copyId: null, days: null }
 
 /** Null when nothing is open. */
 let openItem: OpenItem | null = null
@@ -75,6 +85,33 @@ export function dropNextAction() {
 export function startPress() {
   hasPressFailed = false
 }
+
+/** What ends a press. The button can also be let go of where this page does not notice. */
+const RELEASES = ['mouseup', 'mousemove', 'dragend', 'contextmenu', 'blur'] as const
+let click: Promise<void> = Promise.resolve()
+/** For every press of a button of the mouse */
+export function startClick() {
+  click = new Promise((resolve) => {
+    const listeners = new AbortController()
+    const handleRelease = (event: Event) => {
+      if (event instanceof MouseEvent && event.type === 'mousemove' && event.buttons !== 0) return
+      // Fields lose the focus too.
+      if (event.type === 'blur' && event.target !== window) return
+      listeners.abort()
+      // The click comes right after this.
+      window.setTimeout(resolve)
+    }
+    for (const type of RELEASES) {
+      window.addEventListener(type, handleRelease, { capture: true, signal: listeners.signal })
+    }
+  })
+}
+/**
+ * Ends when no button is down any more and its click is over. A question that opens between the two would
+ * take the click away from what was pressed.
+ */
+export const waitForClick = () => click
+
 export function takeNextAction(): (() => void) | null {
   const action = next
   next = null

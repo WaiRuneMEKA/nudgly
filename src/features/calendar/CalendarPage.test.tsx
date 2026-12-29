@@ -22,6 +22,7 @@ const DATA: CalendarData = {
   setCompleted: () => undefined,
   setCategoryVisible: () => undefined,
   moveItem: () => Promise.resolve(),
+  moveOccurrence: () => Promise.resolve(),
 }
 
 beforeEach(() => {

@@ -66,6 +66,8 @@ function Column(props: ColumnProps) {
    */
   const goal = useRef<number | null>(null)
   const isMoving = useRef(false)
+  /** Waits from now on until it rests */
+  const waitForRest = useRef<() => void>(null)
   const latest = useRef({ onChange, isLocked })
   const size = count / step
 
@@ -130,6 +132,7 @@ function Column(props: ColumnProps) {
       window.clearTimeout(timer)
       timer = window.setTimeout(center, REST_MS)
     }
+    waitForRest.current = waitToCenter
     const handleScroll = () => {
       if (latest.current.isLocked) hold(element, chosen.current / step, size)
       const next = draw()
@@ -196,6 +199,8 @@ function Column(props: ColumnProps) {
       behavior:
         distance > VISIBLE_ROWS * ROW_HEIGHT || prefersReducedMotion() ? 'instant' : 'smooth',
     })
+    // The end of the last turn would end this one too, and a number on the way would be chosen.
+    waitForRest.current?.()
   }
   const choose = (next: number, row?: number) => {
     if (next === chosen.current) return

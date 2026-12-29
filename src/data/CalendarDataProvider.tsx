@@ -5,9 +5,10 @@ import type { AppClient } from '../lib/supabase'
 import { CalendarDataContext } from './calendarData'
 import { setCategoriesVisibleMutation, useCategories } from './categories'
 import { AppClientContext, useAppClient } from './client'
-import { SAVE_FAILED } from './errors'
-import { useMovedItems, useMoveGuard, useMoveItem } from './itemMoves'
+import { NotFoundError, SAVE_FAILED } from './errors'
+import { useMovedItems, useMoveGuard, useMoveItem, useMoveOccurrence } from './itemMoves'
 import { setCompletedMutation, useItems, type Completion } from './items'
+import { countReplacements } from './replacedOccurrences'
 import { bootstrapMutation, settingsQuery } from './settings'
 import { getAllItems, getVisibleItems } from './visibleItems'
 
@@ -33,6 +34,7 @@ function CalendarLoader({ children }: { children: ReactNode }) {
   const completion = useMutation(setCompletedMutation(client))
   const visibility = useMutation(setCategoriesVisibleMutation(client))
   const moveItem = useMoveItem(client, settings.data)
+  const moveOccurrence = useMoveOccurrence(client, settings.data)
 
   const visibleItems = useMemo(
     () => (items && categories ? getVisibleItems(items, categories) : null),
@@ -43,6 +45,19 @@ function CalendarLoader({ children }: { children: ReactNode }) {
     [items, categories],
   )
   const queries = [settings, categoriesQuery, itemsQuery]
+  const setCompleted = (tap: Omit<Completion, 'since'>, since = countReplacements()) => {
+    // The callbacks of mutate() would only report the last of several taps.
+    completion.mutateAsync({ ...tap, since }).catch((error: unknown) => {
+      // The time from before is nowhere else any more.
+      const canRetry = tap.completedAt !== undefined && !(error instanceof NotFoundError)
+      const retry = () => {
+        setCompleted(tap, since)
+      }
+      notices.show(
+        canRetry ? { ...SAVE_FAILED, action: { label: 'Retry', onPress: retry } } : SAVE_FAILED,
+      )
+    })
+  }
   const value = {
     items: visibleItems ?? [],
     allItems: allItems ?? [],
@@ -53,18 +68,14 @@ function CalendarLoader({ children }: { children: ReactNode }) {
       if (bootstrap.isError) startBootstrap()
       for (const query of queries) if (query.isError) void query.refetch()
     },
-    setCompleted: (occurrence: Completion) => {
-      // The callbacks of mutate() would only report the last of several taps.
-      completion.mutateAsync(occurrence).catch(() => {
-        notices.show(SAVE_FAILED)
-      })
-    },
+    setCompleted,
     setCategoryVisible: (id: string, isVisible: boolean) => {
       visibility.mutateAsync({ ids: [id], isVisible }).catch(() => {
         notices.show(SAVE_FAILED)
       })
     },
     moveItem,
+    moveOccurrence,
   }
   return <CalendarDataContext value={value}>{children}</CalendarDataContext>
 }

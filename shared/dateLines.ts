@@ -6,38 +6,14 @@ import {
   formatMinutes,
   formatShortDate,
 } from './dateNames.ts'
-import { addDays } from './localTime.ts'
+import { addDays, countDays, isLocalDate } from './localTime.ts'
 import type { Occurrence } from './recurrence.ts'
-import { parseRepeatRule } from './repeatRule.ts'
+import { describeRepeat, readRepeatRule, type Repeat } from './repeatChoices.ts'
 import { getScheduleType, type Schedule } from './schedule.ts'
 
-const FREQUENCIES = {
-  daily: 'every day',
-  weekly: 'every week',
-  monthly: 'every month',
-  yearly: 'every year',
-} as const
-
-/** "every week until Thu, Dec 31, 2026", or null for a rule that is not known. */
-function getRepeatText(rrule: string): string | null {
-  const rule = parseRepeatRule(rrule)
-  if (!rule) return null
-  const frequency =
-    rule.frequency === 'weekly' && rule.interval === 2
-      ? 'every 2 weeks'
-      : FREQUENCIES[rule.frequency]
-  return `${frequency}${rule.until === null ? '' : ` until ${formatShortDate(rule.until)}`}`
-}
-
-function getRepeatLine(rrule: string): string {
-  const text = getRepeatText(rrule)
-  return text === null ? 'Repeats' : `Repeats ${text}`
-}
-
-/** "Never" or "Every week", as the value of a row. */
-export function getRepeatValue(rrule: string | null): string {
-  if (rrule === null) return 'Never'
-  const text = getRepeatText(rrule) ?? 'custom'
+/** "Never" or "Every week on Mon and Wed", as the value of a row. */
+export function getRepeatText(repeat: Repeat): string {
+  const text = describeRepeat(repeat)
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
@@ -110,5 +86,9 @@ export function getDateLines(
   timezone: string,
 ): string[] {
   const lines = getTimeLines(item, occurrence, timezone)
-  return item.rrule === null ? lines : [...lines, getRepeatLine(item.rrule)]
+  const { key, time, ...rest } = occurrence
+  if (item.rrule === null || time === null || !isLocalDate(key)) return lines
+  const { first } = getFirstEntry(item, { ...rest, key, time }, timezone)
+  const repeat = readRepeatRule(item.rrule, countDays(key, first))
+  return [...lines, repeat ? `Repeats ${describeRepeat(repeat)}` : 'Repeats']
 }

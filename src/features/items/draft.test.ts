@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { createFixedAlert } from '../../../shared/alertChoices'
+import { NO_REPEAT } from '../../../shared/repeatChoices'
 import type { Category } from '../../data/categories'
 import type { ItemWithDetails } from '../../data/items'
 import {
@@ -8,8 +10,10 @@ import {
   describeKeptTexts,
   getDefaultCategory,
   getTypedTexts,
+  isRepeatChanged,
   isSameApartFromTitle,
   toFields,
+  type ItemDraft,
 } from './draft'
 
 const TIMEZONE = 'Asia/Bangkok'
@@ -122,6 +126,66 @@ test('an end that a clock shows before the start can still be saved', () => {
     start_at: night.start_at,
     end_at: night.end_at,
   })
+})
+
+const SERIES = { ...STORED, rrule: 'FREQ=WEEKLY;BYDAY=WE,SU;UNTIL=20270106' }
+
+test('a series that the user did not change goes back as it was', () => {
+  const { draft, original } = readOriginal(SERIES)
+  // 01:30 on Thursday in Bangkok is Wednesday evening in Paris.
+  expect(draft.repeat).toEqual({ choice: 'weekly', weekdays: ['MO', 'TH'], until: '2027-01-07' })
+  expect(toFields({ ...draft, title: 'Phone' }, TIMEZONE, original)).toMatchObject({
+    rrule: SERIES.rrule,
+    timezone: 'Europe/Paris',
+  })
+})
+
+test('the rule counts in the timezone that is saved', () => {
+  const { draft, original } = readOriginal(SERIES)
+  // Only the rule: the item stays in Paris.
+  const repeat = { ...draft.repeat, until: '2027-02-04' }
+  expect(toFields({ ...draft, repeat }, TIMEZONE, original)).toMatchObject({
+    rrule: 'FREQ=WEEKLY;BYDAY=WE,SU;UNTIL=20270203',
+    timezone: 'Europe/Paris',
+  })
+  // Another time: the item moves to the timezone of the device.
+  const schedule = { ...draft.schedule, endTime: '03:00' }
+  expect(toFields({ ...draft, schedule }, TIMEZONE, original)).toMatchObject({
+    rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270107',
+    timezone: TIMEZONE,
+  })
+})
+
+test('whether the repeating itself was changed', () => {
+  const { draft } = readOriginal(SERIES)
+  const schedule = { ...draft.schedule, startDate: '2026-12-25', endDate: '2026-12-25' }
+  const moved = { ...draft.repeat, weekdays: ['TU', 'FR'] as const }
+  expect(isRepeatChanged(draft, draft)).toBe(false)
+  expect(isRepeatChanged(draft, { ...draft, schedule, repeat: moved })).toBe(false)
+  expect(isRepeatChanged(draft, { ...draft, repeat: moved })).toBe(true)
+  expect(isRepeatChanged(draft, { ...draft, repeat: { ...draft.repeat, until: null } })).toBe(true)
+  expect(isRepeatChanged(draft, { ...draft, repeat: NO_REPEAT })).toBe(true)
+  expect(isSameApartFromTitle(draft, { ...draft, repeat: NO_REPEAT })).toBe(false)
+})
+
+test('what repeats has no alert at a fixed time, and does not end before it starts', () => {
+  const draft = createDraft(EVENTS, '2026-12-23', CONTEXT)
+  const fixed = createFixedAlert('2026-12-22', '08:00', TIMEZONE)
+  const series: ItemDraft = {
+    ...draft,
+    title: 'x',
+    alerts: [...draft.alerts, fixed],
+    repeat: { choice: 'daily', weekdays: [], until: '2026-12-23' },
+  }
+  expect(toFields(series, TIMEZONE)).toMatchObject({
+    rrule: 'FREQ=DAILY;UNTIL=20261223',
+    reminders: [{ type: 'relative' }],
+  })
+  expect(toFields({ ...series, repeat: NO_REPEAT }, TIMEZONE).reminders).toHaveLength(2)
+  expect(isValid(series)).toBe(true)
+  const wrong = { ...series, title: '', repeat: { ...series.repeat, until: '2026-12-22' } }
+  const result = createDraftSchema(TIMEZONE).safeParse(wrong)
+  expect(result.error?.issues.map(({ path }) => path.join())).toEqual(['title', 'repeat'])
 })
 
 test('repeated alerts are saved once', () => {

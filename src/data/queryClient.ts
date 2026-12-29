@@ -1,12 +1,21 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryClient } from '@tanstack/react-query'
 import type { Session } from '../features/auth/session'
 import { DataError } from './errors'
+import { forgetLostDeletions } from './items'
+import { forgetFailedSaves } from './occurrences'
+import { forgetLostSaves, rememberLostSave } from './pendingSaves'
+import { forgetReplacements } from './replacedOccurrences'
 
 const MAX_RETRIES = 1
 
 /** Holds what was read from the database until the session ends, for whatever reason it ends. */
 export function createQueryClient(session: Session): QueryClient {
   const queryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error, variables, _result, { options }) => {
+        rememberLostSave(error, options.mutationKey, variables)
+      },
+    }),
     defaultOptions: {
       queries: {
         // By default, requests wait without an end while the device is offline. They must fail instead,
@@ -27,7 +36,12 @@ export function createQueryClient(session: Session): QueryClient {
     },
   })
   session.subscribe(() => {
-    if (!session.isSignedIn()) queryClient.clear()
+    if (session.isSignedIn()) return
+    queryClient.clear()
+    forgetReplacements()
+    forgetLostSaves()
+    forgetFailedSaves()
+    forgetLostDeletions()
   })
   return queryClient
 }

@@ -14,7 +14,8 @@ const press = (key: string, code: string, change: Partial<KeyPress> = {}) =>
 
 test('letters, arrows and Escape', () => {
   expect(press('n', 'KeyN')).toEqual({ type: 'new' })
-  expect(press('T', 'KeyT')).toEqual({ type: 'today' })
+  expect(press('T', 'KeyT')).toEqual({ type: 'tasks' })
+  expect(press('h', 'KeyH')).toEqual({ type: 'today' })
   expect(press('w', 'KeyW')).toEqual({ type: 'view', view: 'week' })
   expect(press('/', 'Slash')).toEqual({ type: 'search' })
   expect(press('ArrowLeft', 'ArrowLeft')).toEqual({ type: 'previous' })
@@ -26,6 +27,8 @@ test('letters, arrows and Escape', () => {
 test('a Thai keyboard has the same keys', () => {
   expect(press('ื', 'KeyN')).toEqual({ type: 'new' })
   expect(press('ท', 'KeyM')).toEqual({ type: 'view', view: 'month' })
+  expect(press('ะ', 'KeyT')).toEqual({ type: 'tasks' })
+  expect(press('้', 'KeyH')).toEqual({ type: 'today' })
   expect(press('ฝ', 'Slash')).toEqual({ type: 'search' })
   expect(press('ฟ', 'KeyA')).toBeNull()
 })

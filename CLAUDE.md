@@ -54,9 +54,10 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   `shared/taskList.ts`, and `shared/keptTasks.ts` keeps a ticked row in its place for a moment. How the list
   is sorted and filtered is stored on the device (`taskPreferences.ts`) and removed at the end of the session.
 - `src/features/items/`: details and the add/edit form. `draft.ts` turns an item into what the form holds
-  and back into what `save_item` gets. The rules for dates and alerts are in `shared/schedule.ts` and
-  `shared/alertChoices.ts`. `useItemForm.ts` holds the form and saves it for both layouts: `ItemSheet.tsx`
-  draws it on a phone, and `mac/ItemPopover.tsx` beside the item on a Mac, or in the panel of a day.
+  and back into what `save_item` gets. The rules for dates, repeating and alerts are in
+  `shared/schedule.ts`, `shared/repeatChoices.ts` and `shared/alertChoices.ts`. `useItemForm.ts` holds the
+  form and saves it for both layouts: `ItemSheet.tsx` draws it on a phone, and `mac/ItemPopover.tsx` beside
+  the item on a Mac, or in the panel of a day.
 - `src/components/`: UI used by several features. Every short message uses `useNotices()` and `NoticeBar`.
 - `src/data/`: queries and mutations (TanStack Query), the only code that reads or writes calendar data.
   Pages get it from `useCalendarData()`: `items` without those of hidden calendars, and `allItems` with them,
@@ -108,7 +109,9 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - All-day dates are plain `YYYY-MM-DD` values. Never turn them into a UTC midnight timestamp.
 - Pure logic goes in `shared/`, with unit tests. `npm test` repeats them in three timezones. Pass the
   current time and the timezone as arguments.
-- The week starts on Sunday, also for series that repeat every 2 weeks.
+- The week starts on Sunday. A series on several weekdays of every 2 weeks also has weeks, which move along
+  with it: when they do not start on Sunday any more, its rule says so with `WKST`. It is left out when weeks
+  from Sunday give the same dates (`toStoredRule()`), and never counts when states move.
 - Motion is decoration on top of the final state: change the state first, then play a scene
   (`src/lib/motion.ts`). Old content moves as inert `data-ghost` copies that a timer removes. Never wait for
   an animation event, and never block input. E2E selectors must skip `[data-ghost]`.
@@ -131,6 +134,47 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   was clicked outside goes on after that, through `closeOpenItemFor`. Nothing can be dragged while the
   open item has changes. A new item that nobody touched is saved by Return, or when its times were
   marked in the calendar, and dropped otherwise.
+- One occurrence of a series is edited and deleted through `src/data/occurrences.ts`, with the scope
+  `this_only` or `all_future`. The form starts from `getEditedItem()`, asks for the scope with
+  `useScopeQuestion()`, and offers only `all_future` when the repeating itself was changed. `ItemForm` draws
+  that question, above both layouts.
+- While an occurrence is open on a Mac, only that one shows the changes (`aloneKey` of `OpenItem`), and the
+  others stay as they are stored. A single or new item shows all occurrences of a repeating that was just
+  chosen. The open one keeps its address until the calendar has the saved one, or it shows twice.
+- A question that a click outside brings up waits for the end of that click (`waitForClick`). Between
+  mousedown and mouseup it would take the click away. `ActionSheet` looks like a sheet on a phone and like a
+  small dialog on a Mac, where a click beside it is no answer.
+- After a try to save an occurrence without an answer, the old address can belong to another occurrence.
+  `locateOccurrence()` asks the server where it is, and nothing is deleted when that is not certain. The
+  mutations of `occurrences.ts` remember failed saves for that, because the form can be closed by then.
+- An occurrence that is gone already was deleted by us only when one of our requests can have done it
+  (`deleteOwn` in `items.ts`). Undo would double what another device has made of it otherwise. An edit leaves
+  the same behind, but the item that it creates has the `rev_changed_at` of the series as its `created_at`.
+- Whoever keeps the address of an occurrence for later, such as a selection or a Retry, keeps
+  `countReplacements()` from that moment with it, and anew each time that it is chosen.
+  An address from outside is looked up once, when its page opens. After another rule, the later occurrences are
+  unknown (`hasMovedAlike()`), and nothing is sent or opened for them.
+- A tap that completes a task shows at once, but is sent after what is being saved for its item
+  (`waitForSaves`), to where its occurrence is then. When the answer to such a save was lost, taps on a list
+  from before that are never sent (`rememberLostSave`).
+- A list that has a save already is not shown before the answer to that save (`waitForSavesIn`), or a tap on it
+  would move along a second time. After a save that was lost and tried again, taps from before are refused too.
+- Change the end of the repeating with `setRepeatUntil()`, because a start that moves can push it along for a
+  while (`chosenUntil`).
+- Without a date in the address, a series opens at the first occurrence that is left (`getFirstOccurrence()`).
+- The address of a form has the occurrence too (`getEditPath`). `ItemEditor` keeps the item and the occurrence
+  that it was opened with, whatever the list says later.
+- The database decides which completions move with an occurrence. After a change, both items are read again
+  and stored in one step. Never calculate the states in the app, except to delete or restore one occurrence.
+- An occurrence can get another item or date. `replacedOccurrences.ts` remembers that until the end of the
+  session, and a page that shows an occurrence takes its address from `useCurrentOccurrence()`. The details
+  also put the new one into the address, so that it is still right after a reload. What waits while something
+  is saved finds its occurrence again with `followReplacements()`.
+- A form belongs to one address: `ItemEditor` gets a new `key` with the item or the occurrence in it.
+- A question that nobody can answer has to end as Cancel, also when its page is gone or below another one
+  (`isUsable` of `useLayer()`). Otherwise a dragged occurrence stays on its way, and all later drags wait.
+- An item with repeats has no alert at a fixed time.
+- `tests/e2e/series.ts` does with a series what the SQL does. `tests/db/mock.test.ts` compares both.
 - Delete the version of an item that the user sees, never a newer one from the cache.
 - Backspace and Delete never delete an open item, wherever the focus is. Only its button does. They delete
   the selected item of the calendar while nothing is open.
@@ -158,8 +202,10 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   comes meanwhile goes through `whenReleased` (`useDragCancel.ts`).
 - The keyboard and screen readers find only the weeks in sight (`useMonthRows.ts`). A key never changes an
   item that cannot be seen.
-- A dragged item is saved with `moveItem` of `useCalendarData()`. Series cannot be dragged yet. The calendar
-  keeps its old list until the items know about the move, or the item jumps back for a moment.
+- A dragged item is saved with `moveItem` of `useCalendarData()`, and an occurrence of a series with
+  `moveOccurrence`, which asks for the scope. The calendar keeps its old list until the items know about the
+  move, or the item jumps back for a moment. An item that is dragged again before that starts from its last
+  move (`ownMove` in `EventGrid.tsx`), and the question about the first drop of an occurrence is dropped.
 - The service worker keeps the `EventGrid-*` files only on a Mac, which asks for them
   (`src/lib/macFiles.ts`). Code that only a Mac needs belongs in that chunk. Load it with
   `await import()`: with `.then()`, the build does not report styles that fail.

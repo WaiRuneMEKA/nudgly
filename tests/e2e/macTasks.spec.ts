@@ -277,7 +277,7 @@ test.describe('the way to the calendar', () => {
     await button(page, 'Month').click()
     await expect(page).toHaveURL('/month/2026-12-30')
     await tasksLink(page).click()
-    await page.keyboard.press('t')
+    await page.keyboard.press('h')
     await expect(page).toHaveURL('/month/2026-12-23')
   })
 
@@ -317,6 +317,245 @@ test.describe('the way to the calendar', () => {
     await expect(title(page)).toHaveValue('New Event')
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL('/month/2026-12-29')
+  })
+})
+
+test.describe('T and H', () => {
+  const STORED_VIEW = 'nudgly-mac-view'
+  const storeView = (page: Page, view: string) =>
+    page.evaluate(([key, view]) => {
+      localStorage.setItem(key, view)
+    }, [STORED_VIEW, view] as const)
+  /** All of them before anything can be drawn */
+  const pressAtOnce = (
+    page: Page,
+    keys: string[],
+    options: { code?: string; repeat?: true; metaKey?: true; ctrlKey?: true; altKey?: true } = {},
+  ) =>
+    page.evaluate(
+      ([keys, options]) => {
+        for (const key of keys) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { ...options, key, bubbles: true }))
+        }
+      },
+      [keys, options] as const,
+    )
+  const getHistory = (page: Page) =>
+    page.evaluate(() => {
+      const { usr } = window.history.state as { usr: unknown }
+      return { length: window.history.length, usr }
+    })
+  const expectTasks = async (page: Page) => {
+    await expect(heading(page)).toHaveText('Tasks')
+    await expect(page).toHaveURL('/tasks')
+  }
+  const expectCalendar = async (page: Page, path: string, name: string) => {
+    await expect(page).toHaveURL(path)
+    await expect(heading(page)).toHaveText(name)
+  }
+
+  for (const { key, path, name } of [
+    { key: 'd', path: '/day/2027-03-10', name: 'March 10, 2027' },
+    { key: 'w', path: '/week/2027-03-10', name: 'March 2027' },
+    { key: 'm', path: '/month/2027-03-10', name: 'March 2027' },
+    { key: 'y', path: '/year/2027', name: '2027' },
+  ]) {
+    test(`T opens Tasks and goes back to ${path}`, async ({ page }) => {
+      await open(page, '/month/2026-12-29')
+      await page.goto(key === 'm' ? '/week/2027-03-10' : '/month/2027-03-10')
+      await expect(heading(page)).toHaveText('March 2027')
+      await page.keyboard.press(key)
+      await expectCalendar(page, path, name)
+      for (let time = 0; time < 2; time++) {
+        await page.keyboard.press('t')
+        await expectTasks(page)
+        await page.keyboard.press('t')
+        await expectCalendar(page, path, name)
+      }
+    })
+  }
+
+  test('the key and the button do the same', async ({ page }) => {
+    await open(page, '/week/2026-12-29')
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    const byKey = await getHistory(page)
+    await page.keyboard.press('t')
+    await expect(page).toHaveURL('/week/2026-12-29')
+    await tasksLink(page).click()
+    await expectTasks(page)
+    expect(await getHistory(page)).toEqual(byKey)
+    await page.keyboard.press('t')
+    await expect(page).toHaveURL('/week/2026-12-29')
+  })
+
+  test('a scrolled month comes back, also when it still scrolls', async ({ page }) => {
+    await open(page, '/month/2026-12-29')
+    const scroller = page.getByRole('main').locator('[data-scroller]')
+    await scroller.evaluate((element) => {
+      element.scrollTop += (element.clientHeight / 6) * 9
+    })
+    await expectCalendar(page, '/month/2027-02-01', 'February 2027')
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await page.keyboard.press('t')
+    await expectCalendar(page, '/month/2027-02-01', 'February 2027')
+
+    // The key comes as soon as the month is another one. The address has not followed yet.
+    const left = await scroller.evaluate(async (element) => {
+      element.scrollTop += (element.clientHeight / 6) * 9
+      while (document.querySelector('h1')?.textContent !== 'April 2027') {
+        await new Promise((resolve) => setTimeout(resolve))
+      }
+      const { pathname } = window.location
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }))
+      return pathname
+    })
+    expect(left).toBe('/month/2027-02-01')
+    await expectTasks(page)
+    await page.keyboard.press('t')
+    await expectCalendar(page, '/month/2027-04-01', 'April 2027')
+  })
+
+  test('quick keys all count', async ({ page }) => {
+    await open(page, '/week/2026-12-29')
+    const { length } = await getHistory(page)
+    await pressAtOnce(page, ['t', 't'])
+    await expect.poll(async () => (await getHistory(page)).length).toBe(length + 1)
+    await expectCalendar(page, '/week/2026-12-29', 'December 2026 – January 2027')
+    await pressAtOnce(page, ['t', 't', 't'])
+    // Tasks also shows on the way.
+    await page.waitForTimeout(500)
+    await expectTasks(page)
+    // Going back takes a moment, and nothing may go back twice.
+    await pressAtOnce(page, ['t', 't', 't'])
+    await expectCalendar(page, '/week/2026-12-29', 'December 2026 – January 2027')
+    await pressAtOnce(page, ['t', 't', 'd'])
+    await expectCalendar(page, '/day/2026-12-29', 'December 29, 2026')
+    await pressAtOnce(page, ['t', 'h'])
+    await expectCalendar(page, '/day/2026-12-23', 'December 23, 2026')
+    await pressAtOnce(page, ['t', 'w'])
+    await expectCalendar(page, '/week/2026-12-23', 'December 2026')
+    await pressAtOnce(page, ['t', 'n'])
+    await expect(title(page)).toHaveValue('New Task')
+    await page.keyboard.press('Escape')
+    await expectTasks(page)
+    await pressAtOnce(page, ['t', 'ArrowRight'])
+    await expect(page).toHaveURL('/week/2026-12-30')
+  })
+
+  test('a held key, other keys and typing do nothing', async ({ page }) => {
+    await open(page, '/week/2026-12-29')
+    await pressAtOnce(page, ['t', 'h'], { repeat: true })
+    await pressAtOnce(page, ['t', 'h'], { metaKey: true })
+    await pressAtOnce(page, ['t', 'h'], { ctrlKey: true })
+    await pressAtOnce(page, ['t', 'h'], { altKey: true })
+    await page.waitForTimeout(200)
+    await expect(page).toHaveURL('/week/2026-12-29')
+    // By the place of the key
+    await pressAtOnce(page, ['ะ'], { code: 'KeyT' })
+    await expectTasks(page)
+    await button(page, 'Sort and filter').click()
+    await expect(menu(page)).toBeVisible()
+    await page.keyboard.press('t')
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await expectTasks(page)
+    await openTask(page, 'Essay')
+    await title(page).fill('')
+    await title(page).pressSequentially('th')
+    await expect(title(page)).toHaveValue('th')
+    await expect(page).toHaveURL(/\/items\//)
+  })
+
+  test('Back and Forward stay simple after many presses', async ({ page }) => {
+    await open(page, '/month/2026-12-29')
+    await page.keyboard.press('w')
+    await expect(page).toHaveURL('/week/2026-12-29')
+    const { length } = await getHistory(page)
+    for (let time = 0; time < 3; time++) {
+      await page.keyboard.press('t')
+      await expectTasks(page)
+      await page.keyboard.press('t')
+      await expect(page).toHaveURL('/week/2026-12-29')
+      await expect(heading(page)).toHaveText('December 2026 – January 2027')
+    }
+    expect((await getHistory(page)).length).toBe(length + 1)
+    await page.goForward()
+    await expectTasks(page)
+    await page.goBack()
+    await expect(page).toHaveURL('/week/2026-12-29')
+    await page.goBack()
+    await expect(page).toHaveURL('/month/2026-12-29')
+    await expect(heading(page)).toHaveText('December 2026')
+  })
+
+  test('what another window shows does not count, also after a reload', async ({ page }) => {
+    await open(page, '/week/2026-12-29')
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await storeView(page, 'year')
+    await page.keyboard.press('t')
+    await expect(page).toHaveURL('/week/2026-12-29')
+
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await storeView(page, 'year')
+    await page.reload()
+    await expect(row(page, 'Essay')).toBeVisible()
+    await page.keyboard.press('t')
+    await expectCalendar(page, '/week/2026-12-29', 'December 2026 – January 2027')
+
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await storeView(page, 'year')
+    await page.reload()
+    await expect(row(page, 'Essay')).toBeVisible()
+    await page.keyboard.press('h')
+    await expect(page).toHaveURL('/week/2026-12-23')
+  })
+
+  test('an address without a view keeps the one that was shown', async ({ page }) => {
+    await open(page, '/')
+    await expect(button(page, 'Month')).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await storeView(page, 'year')
+    await page.keyboard.press('t')
+    await expectCalendar(page, '/', 'December 2026')
+    await expect(button(page, 'Month')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('Tasks opened by its address leads to the last view and today', async ({ page }) => {
+    await open(page)
+    await storeView(page, 'week')
+    await page.reload()
+    await expect(row(page, 'Essay')).toBeVisible()
+    await page.keyboard.press('t')
+    await expect(page).toHaveURL('/week/2026-12-23')
+    const { length } = await getHistory(page)
+    for (let time = 0; time < 2; time++) {
+      await page.keyboard.press('t')
+      await expectTasks(page)
+      await page.keyboard.press('t')
+      await expect(page).toHaveURL('/week/2026-12-23')
+    }
+    expect((await getHistory(page)).length).toBe(length + 1)
+    await page.goBack()
+    await expectTasks(page)
+  })
+
+  test('H goes to today, from the calendar and from Tasks', async ({ page }) => {
+    await open(page, '/week/2026-12-29')
+    await page.keyboard.press('h')
+    await expect(page).toHaveURL('/week/2026-12-23')
+    await page.keyboard.press('ArrowRight')
+    await expect(page).toHaveURL('/week/2026-12-30')
+    await page.keyboard.press('t')
+    await expectTasks(page)
+    await page.keyboard.press('h')
+    await expect(page).toHaveURL('/week/2026-12-23')
+    await expect(heading(page)).toHaveText('December 2026')
   })
 })
 
@@ -445,15 +684,48 @@ test.describe('an open item', () => {
     await expect(link(page, 'Essay')).toBeFocused()
   })
 
-  test('a series can be read and ticked', async ({ page }) => {
-    await open(page)
-    await link(page, 'Water the plants').click()
-    await expect(popover(page)).toContainText('Repeating items cannot be changed here yet.')
+  test('one of a series can be ticked, changed and deleted', async ({ page }) => {
+    const { tables } = await open(page)
+    const read = () => ({
+      rrule: tables.items.find((item) => item.title === 'Water the plants')?.rrule,
+      states: tables.occurrence_states,
+    })
+    await openTask(page, 'Water the plants')
     await expectBeside(page, 'Water the plants')
     await circle(popover(page)).click()
     // The next one has taken its place.
     await expect(row(page, 'Water the plants')).toContainText('Sat')
     await expect(circle(popover(page))).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(popover(page)).toHaveCount(0)
+
+    await openTask(page, 'Water the plants')
+    await title(page).fill('Water the roses')
+    await link(page, 'Essay').click()
+    const scopes = page.getByRole('dialog', { name: 'This is a repeating task.', exact: true })
+    await scopes.getByRole('button', { name: 'Cancel' }).click()
+    await expect(title(page)).toHaveValue('Water the roses')
+    await expect(title(page)).toBeFocused()
+    await link(page, 'Essay').click()
+    await scopes.getByRole('button', { name: 'Save for This Task Only' }).click()
+    await expect(title(page)).toHaveValue('Essay')
+    await expect(row(page, 'Water the roses')).toContainText('Sat')
+    await expect(row(page, 'Water the plants')).toContainText('Sun')
+    await page.keyboard.press('Escape')
+    await expect(popover(page)).toHaveCount(0)
+
+    const before = structuredClone(read())
+    await openTask(page, 'Water the plants')
+    await popover(page).getByRole('button', { name: 'Delete Task' }).click()
+    await page
+      .getByRole('dialog', { name: /This is a repeating task\.$/ })
+      .getByRole('button', { name: 'Delete All Future Tasks' })
+      .click()
+    await expect(popover(page)).toHaveCount(0)
+    await expect(row(page, 'Water the plants')).toHaveCount(0)
+    await button(page, 'Undo').click()
+    await expect(row(page, 'Water the plants')).toContainText('Sun')
+    expect(read()).toEqual(before)
   })
 
   test('is there again after a reload', async ({ page }) => {

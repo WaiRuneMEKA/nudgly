@@ -725,6 +725,8 @@ test.describe('the weeks out of sight', () => {
     expect(requests.filter((request) => request.includes('delete'))).toEqual([])
     await scroll(page, -5)
     await expect(entry(page, 2)).toBeVisible()
+    // The address follows the scrolling, and a key to delete does not wait for its page.
+    await expect(page).toHaveURL('/month/2026-12-23')
     // In sight again, it is meant.
     await page.keyboard.press('Backspace')
     await expect(entry(page, 2)).toHaveCount(0)

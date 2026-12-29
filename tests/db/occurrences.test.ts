@@ -36,10 +36,12 @@ function createCases(count: number): Case[] {
     const until = random(2) === 0 ? null : addDays(first, random(1500))
     const start = WEEKDAY_CODES[(new Date(toLocalMs(first)).getUTCDay() + 6) % 7]
     const weekdays = WEEKDAY_CODES.filter((code) => code === start || random(3) === 0)
+    const weekStart = WEEKDAY_CODES[random(7)] ?? 'SU'
     const rules: RepeatRule[] = [
       { frequency: 'daily', until },
       { frequency: 'weekly', interval: 1, weekdays, until },
       { frequency: 'weekly', interval: 2, weekdays, until },
+      { frequency: 'weekly', interval: 2, weekdays, weekStart, until },
       { frequency: 'monthly', until },
       { frequency: 'yearly', until },
     ]
@@ -69,7 +71,30 @@ test('private.is_occurrence and private.list_occurrences agree with shared/recur
     from: '2026-12-01',
     to: '2027-01-17',
   }))
-  const cases = [...everySecondWeek, ...createCases(400)]
+  // Every start of the series with every start of the weeks, also far from the first week
+  const weeks = WEEKDAY_CODES.flatMap((start, index) =>
+    WEEKDAY_CODES.flatMap((weekStart) =>
+      [2, 5].flatMap((step) => {
+        const other = WEEKDAY_CODES[(index + step) % 7] ?? 'MO'
+        const rule = buildRepeatRule({
+          frequency: 'weekly',
+          interval: 2,
+          weekdays: [start, other],
+          weekStart,
+          until: null,
+        })
+        const first = addDays('2026-12-28', index)
+        return ['2026-12-01', '2028-02-27'].map((from) => ({
+          first,
+          rule,
+          from,
+          to: addDays(from, 70),
+        }))
+      }),
+    ),
+  )
+  const cases = [...everySecondWeek, ...weeks, ...createCases(400)]
+  expect(cases.filter(({ rule }) => rule.includes('WKST')).length).toBeGreaterThan(180)
   const values = cases
     .map(({ first, rule, from, to }, id) => `(${id}, '${first}', '${rule}', '${from}', '${to}')`)
     .join(',')

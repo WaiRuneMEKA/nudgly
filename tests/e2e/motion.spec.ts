@@ -294,6 +294,26 @@ test.describe('the time wheel', () => {
     await expectTime(form, 'Starts, time', '17:00')
   })
 
+  test('the end of one turn does not end the next one', async ({ page }) => {
+    await holdTimers(page, 150)
+    await open(page, '/new?date=2026-12-23')
+    const form = sheet(page, 'New Event')
+    await chooseTime(form, 'Starts, time', '13:10')
+    await expectRest(page, 2)
+    const minutes = getColumn(form, 'Starts, time', 'Minutes')
+    // The wheel stands still, but does not count as at rest yet, when the next key comes.
+    const cancelled = await minutes.evaluate((element) => {
+      const last = window.getHeldTimers()
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }))
+      return last.length - window.fireHeldTimers(last)
+    })
+    expect(cancelled).toBe(1)
+    await expectTime(form, 'Starts, time', '13:25')
+    await expectRest(page, 2)
+    await page.evaluate(() => window.fireHeldTimers())
+    await expectTime(form, 'Starts, time', '13:25')
+  })
+
   test('no key scrolls it', async ({ page }) => {
     await open(page, '/new?date=2026-12-23')
     const form = sheet(page, 'New Event')

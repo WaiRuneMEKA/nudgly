@@ -33,11 +33,15 @@ export function useShownDate(
   addressDate: LocalDate,
   openItem: OpenItem | null,
   today: LocalDate,
+  /** Shown here before, when the address had not followed yet. It counts only at the start. */
+  leftDay: LocalDate | undefined,
 ) {
-  const [moved, setMoved] = useState<{ from: LocalDate; to: LocalDate } | null>(null)
+  const [moved, setMoved] = useState<{ from: LocalDate; to: LocalDate } | null>(
+    leftDay === undefined ? null : { from: addressDate, to: leftDay },
+  )
   const [target, setTarget] = useState<Target>({
     view,
-    date: addressDate,
+    date: leftDay ?? addressDate,
     request: 0,
     today,
   })

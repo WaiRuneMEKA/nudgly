@@ -7,7 +7,6 @@ import { createAppClient } from '../lib/supabase'
 import { categoriesQuery, updateCategoryMutation } from './categories'
 import { ConflictError, DataError, NotFoundError } from './errors'
 import {
-  editOccurrenceMutation,
   itemsQuery,
   saveFormMutation,
   saveItemMutation,
@@ -17,6 +16,7 @@ import {
   type ItemWithDetails,
 } from './items'
 import { queryKeys } from './keys'
+import { editOccurrenceMutation } from './occurrences'
 import { createQueryClient } from './queryClient'
 import { settingsQuery, updateSettingsMutation } from './settings'
 
@@ -213,22 +213,32 @@ describe('writing', () => {
     await run(saveItemMutation(client), change)
     await run(updateCategoryMutation(client), { id: ITEM_ID, name: 'Secret title' })
     await run(updateSettingsMutation(client), { timezone: 'Europe/Paris' })
+    const fields = {
+      title: 'Secret title',
+      rrule: 'FREQ=DAILY',
+      start_date: '2026-12-28',
+      reminders: [],
+    } as unknown as Fields
+    answer = ({ method }) =>
+      Response.json(method === 'POST' ? [{ id: 'new', rrule: null }] : [])
     await run(editOccurrenceMutation(client), {
-      itemId: ITEM_ID,
+      item: {
+        ...fields,
+        all_day: true,
+        end_date: '2026-12-28',
+        states: [],
+        id: ITEM_ID,
+        rev: 3,
+        updated_at: change.expected_updated_at,
+      } as unknown as ItemWithDetails,
       key: '2026-12-28',
       scope: 'this_only',
-      expectedRev: 3,
-      expectedUpdatedAt: change.expected_updated_at,
-      fields: {
-        title: 'Secret title',
-        all_day: true,
-        start_at: null,
-        end_at: null,
-        start_date: '2026-12-29',
-        end_date: '2026-12-29',
-      },
+      newId: 'new',
+      fields,
+      tried: [],
     })
-    expect(requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+    const writes = requests.filter(({ method }) => method !== 'GET')
+    expect(writes.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
       'POST /rest/v1/rpc/save_item',
       'PATCH /rest/v1/categories',
       'PATCH /rest/v1/user_settings',
@@ -240,6 +250,8 @@ describe('writing', () => {
       p_item_id: ITEM_ID,
       p_expected_rev: 3,
       p_expected_updated_at: change.expected_updated_at,
+      // A single item does not repeat.
+      payload: { title: 'Secret title', rrule: null },
     })
     for (const { url } of requests) expect(decodeURIComponent(url.href)).not.toContain('Secret')
   })

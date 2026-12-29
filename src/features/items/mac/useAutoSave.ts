@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { dropNextAction, ITEM_VIEW } from '../../calendar/mac/openItem'
+import { dropNextAction, ITEM_VIEW, waitForClick } from '../../calendar/mac/openItem'
 import { isSameApartFromTitle } from '../draft'
-import type { ItemFormState } from '../useItemForm'
+import type { AskScope, ItemFormState } from '../useItemForm'
 
 /**
  * Saves the form when it is left, as in the calendar of a Mac. While something is wrong, the form stays
  * open with everything in it.
  */
-export function useAutoSave(form: ItemFormState, isDeleting: boolean) {
+export function useAutoSave(form: ItemFormState, isDeleting: boolean, askScope: AskScope) {
   /** Whether it could not be left the last time. All problems show then. */
   const [hasStayed, setHasStayed] = useState(false)
   const [version, setVersion] = useState(form.initial)
@@ -73,8 +73,12 @@ export function useAutoSave(form: ItemFormState, isDeleting: boolean) {
       return
     }
     isBusy.current = true
+    const ask: AskScope = async (question) => {
+      await waitForClick()
+      return askScope(question)
+    }
     void handleSubmit(async (values) => {
-      if (!(await save(values, leave))) stayInField()
+      if (!(await save(values, ask, leave))) stayInField()
     }, stayInField)()
   }
 
@@ -94,5 +98,10 @@ export function useAutoSave(form: ItemFormState, isDeleting: boolean) {
     }
   }, [isBlocked])
 
-  return { finish, stay, hasStayed }
+  /** Escape. Not while the answer to a question or to saving is still missing. */
+  const cancel = () => {
+    if (!isBusy.current && !isDeleting) latest.current.guard.requestLeave()
+  }
+
+  return { finish, cancel, stay, hasStayed }
 }

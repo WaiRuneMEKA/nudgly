@@ -12,6 +12,7 @@ import {
 } from '../../../../shared/localTime'
 import { getMonthIndex, getMonthStart } from '../../../../shared/monthGrid'
 import type { VisibleItem } from '../../../data/visibleItems'
+import type { OpenItem } from './openItem'
 
 export type Entry = DayEntry<VisibleItem>
 export type GridView = 'day' | 'week' | 'month'
@@ -41,6 +42,22 @@ export const toGridDate = (local: LocalMs) => new Date(local)
 const coversDays = ({ start, end }: { start: LocalMs; end: LocalMs }) =>
   toLocalDate(start) !== toLocalDate(end - 1)
 
+/** The entries of the open item. An occurrence keeps its address, whatever its new date is. */
+function getOpenEntries(
+  openItem: OpenItem | null,
+  getEntries: (items: readonly VisibleItem[]) => Entry[],
+): Entry[] {
+  if (!openItem?.item) return []
+  const { item, entryId, aloneKey } = openItem
+  if (aloneKey === null || entryId === null) return getEntries([item])
+  return getEntries([{ ...item, rrule: null }]).map((entry) => ({
+    ...entry,
+    id: entryId,
+    item,
+    occurrence: { ...entry.occurrence, key: aloneKey },
+  }))
+}
+
 /**
  * Every occurrence in the days once. The open item can look different from the stored one, or be a new
  * one that is not stored at all.
@@ -50,17 +67,21 @@ export function createGridEvents(
   grid: Grid,
   { from, to }: Days,
   timezone: string,
-  openItem: VisibleItem | null = null,
-  /** False while something is not saved */
-  canDrag = true,
+  openItem: OpenItem | null = null,
+  /** Not while something is not saved */
+  canDrag: (item: VisibleItem) => boolean = () => true,
 ): EventInput[] {
   // An event of the night before can end on the first day.
   const getEntries = (list: readonly VisibleItem[]) =>
     [...getDayEntries(list, { from, to, timezone }).values()].flat()
   // The days of the others are known already, and stay so while someone types.
-  const others = getEntries(items).filter(({ item }) => item.id !== openItem?.id)
+  const others = getEntries(items).filter(({ id, item }) => {
+    if (!openItem) return true
+    const { entryId, aloneKey, copyId } = openItem
+    return id !== copyId && (aloneKey === null ? item.id !== openItem.item?.id : id !== entryId)
+  })
   const entries = new Map(
-    [...others, ...(openItem ? getEntries([openItem]) : [])].map((entry) => [entry.id, entry]),
+    [...others, ...getOpenEntries(openItem, getEntries)].map((entry) => [entry.id, entry]),
   )
   return [...entries.values()]
     .map((entry) => ({
@@ -81,8 +102,7 @@ export function createGridEvents(
     .map(({ entry, block }, order): EventInput => {
       const { item } = entry
       const isEvent = item.kind === 'event'
-      // Series can be moved when the app asks which occurrences are meant.
-      const isSingle = canDrag && item.rrule === null && isStored(item)
+      const isMovable = isStored(item) && canDrag(item)
       // The edge of an event with times has no time among the whole days.
       const hasEdges = isEvent && (!block.allDay || item.all_day)
       return {
@@ -92,8 +112,8 @@ export function createGridEvents(
         end: toGridDate(block.end),
         allDay: block.allDay,
         display: isEvent && (block.allDay || coversDays(block)) ? 'block' : 'list-item',
-        startEditable: isSingle,
-        durationEditable: isSingle && hasEdges,
+        startEditable: isMovable,
+        durationEditable: isMovable && hasEdges,
         extendedProps: { entry, block, order },
       }
     })

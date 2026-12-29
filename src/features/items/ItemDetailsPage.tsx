@@ -1,12 +1,12 @@
 import { ChevronLeft } from 'lucide-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { getAlertLabel, getAlertTitle, sortAlerts } from '../../../shared/alertChoices'
 import { getFirstEntry } from '../../../shared/calendarDays'
 import { getDateLines } from '../../../shared/dateLines'
 import { getDayLabel, getMonthLabel } from '../../../shared/dateNames'
 import { getLocalDate } from '../../../shared/localTime'
-import type { Occurrence } from '../../../shared/recurrence'
+import { SINGLE_KEY, type Occurrence } from '../../../shared/recurrence'
 import { toWebUrl } from '../../../shared/webUrl'
 import { useBelow, useLayer } from '../../app/layers'
 import { useLayout } from '../../app/useLayout'
@@ -15,18 +15,21 @@ import { LayerLink } from '../../components/LayerLink'
 import { LoadingText } from '../../components/LoadingText'
 import { NoticeBar } from '../../components/NoticeBar'
 import type { ItemWithDetails } from '../../data/items'
+import type { Scope } from '../../data/occurrences'
+import { useCurrentOccurrence } from '../../data/replacedOccurrences'
 import { useCalendarSource } from '../../data/useCalendarSource'
-import { useDeleteItem } from '../../data/useDeleteItem'
+import { useDeleteItem, useDeleteOccurrence } from '../../data/useDeleteItem'
 import { getVisibleItem, type VisibleItem } from '../../data/visibleItems'
 import { getDeviceTimezone } from '../../lib/timezone'
 import { useToday } from '../../lib/useToday'
-import { getMonthPath } from '../calendar/paths'
+import { getEditPath, getItemPath, getMonthPath } from '../calendar/paths'
 import { CompletionButton } from '../calendar/phone/CompletionButton'
 import { CalendarDot } from './CalendarDot'
 import { DayPreview } from './DayPreview'
 import { ItemEditor } from './ItemEditor'
 import { findOccurrence, isDated } from './occurrence'
 import { PRIORITIES } from './priorities'
+import { useScopeQuestion } from './useScopeQuestion'
 
 function ValueRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -132,24 +135,40 @@ const BACK = 'press -ml-0.5 flex h-11 items-center pr-3 text-accent'
 
 /** Everything about one item, or about one occurrence of a series, as a page of a phone. */
 function ItemDetails() {
-  const { id } = useParams()
+  const { id: givenId = '' } = useParams()
   const [params] = useSearchParams()
-  const { close } = useLayer()
+  const { close, isTop } = useLayer()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const state: unknown = location.state
   const below = useBelow()
   const today = getLocalDate(useToday(), getDeviceTimezone())
   const { items, categories, isLoading, retry } = useCalendarSource()
-  const sendDelete = useDeleteItem()
-  const [isAsking, setIsAsking] = useState(false)
+  const deleteItem = useDeleteItem()
+  const deleteOccurrence = useDeleteOccurrence()
+  const { askDeleteScope, question } = useScopeQuestion()
+  /** The version that the user saw when the question to delete it opened */
+  const [asked, setAsked] = useState<VisibleItem | null>(null)
   /** Stays on the screen until the page is gone. */
-  const [deleting, setDeleting] = useState<ItemWithDetails | null>(null)
+  const [deleting, setDeleting] = useState<{ item: ItemWithDetails; key: string } | null>(null)
 
-  const stored = deleting ?? items?.find((other) => other.id === id)
+  // The occurrence can have moved to another item or date while this was open.
+  const givenKey = params.get('occurrence') ?? undefined
+  const current = useCurrentOccurrence(items, givenId, givenKey)
+  const { id } = current
+  const key = deleting?.key ?? current.key
+  const stored = deleting?.item ?? items?.find((other) => other.id === id)
   const item = useMemo(
     () => (stored && categories ? getVisibleItem(stored, categories) : null),
     [stored, categories],
   )
-  const key = params.get('occurrence')
   const occurrence = useMemo(() => (item ? findOccurrence(item, key) : undefined), [item, key])
+  // The address follows, for a reload or another layout. Going back leads to the same page as before.
+  const isReplaced = id !== givenId || current.key !== (givenKey ?? SINGLE_KEY)
+  const canFollow = isTop && isReplaced && occurrence !== undefined && !deleting
+  useEffect(() => {
+    if (canFollow) void navigate(getItemPath(id, key), { replace: true, state })
+  }, [canFollow, navigate, id, key, state])
   const category = categories?.find((other) => other.id === item?.category_id)
   const kind = item?.kind === 'task' ? 'Task' : 'Event'
 
@@ -170,15 +189,23 @@ function ItemDetails() {
     </>
   )
 
-  async function deleteItem(target: ItemWithDetails) {
-    setIsAsking(false)
-    setDeleting(target)
-    const isDeleted = await sendDelete(target)
+  async function remove(target: ItemWithDetails, key: string, scope: Scope | null) {
+    setDeleting({ item: target, key })
+    const isDeleted = await (scope ? deleteOccurrence(target, key, scope) : deleteItem(target))
     // Something else can be open by now, such as an item from a notification.
     if (!isDeleted || !close()) setDeleting(null)
   }
 
-  const canChange = item?.rrule === null
+  async function requestDelete(target: VisibleItem, key: string, button: HTMLElement) {
+    if (target.rrule === null) {
+      setAsked(target)
+      return
+    }
+    const scope = await askDeleteScope(target.kind)
+    if (scope) await remove(target, key, scope)
+    else button.focus({ preventScroll: true })
+  }
+
   return (
     <div className="relative flex h-full flex-col bg-bg pr-safe-right pl-safe-left">
       <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center pt-bar-top">
@@ -194,9 +221,9 @@ function ItemDetails() {
           )}
         </div>
         <h1 className="font-semibold">{item ? `${kind} Details` : 'Details'}</h1>
-        {canChange && (
+        {item && occurrence && (
           <LayerLink
-            to={`/items/${item.id}/edit`}
+            to={getEditPath(item.id, occurrence.key)}
             className="press flex h-11 min-w-11 items-center justify-self-end px-4 text-accent"
           >
             Edit
@@ -220,12 +247,12 @@ function ItemDetails() {
       </main>
       <footer className="shrink-0 pb-safe-bottom">
         <NoticeBar />
-        {canChange && occurrence && (
+        {item && occurrence && (
           <button
             type="button"
             disabled={deleting !== null}
-            onClick={() => {
-              setIsAsking(true)
+            onClick={(event) => {
+              void requestDelete(item, occurrence.key, event.currentTarget)
             }}
             className="press mx-auto flex h-11 items-center px-4 text-accent disabled:text-label-3"
           >
@@ -233,14 +260,22 @@ function ItemDetails() {
           </button>
         )}
       </footer>
-      {isAsking && item && (
+      {question}
+      {asked && asked.id === item?.id && (
         <ActionSheet
-          message={`Are you sure you want to delete this ${item.kind}?`}
+          message={`Are you sure you want to delete this ${asked.kind}?`}
           actions={[
-            { label: `Delete ${kind}`, isDestructive: true, onPress: () => void deleteItem(item) },
+            {
+              label: `Delete ${asked.kind === 'task' ? 'Task' : 'Event'}`,
+              isDestructive: true,
+              onPress() {
+                setAsked(null)
+                void remove(asked, SINGLE_KEY, null)
+              },
+            },
           ]}
           onCancel={() => {
-            setIsAsking(false)
+            setAsked(null)
           }}
         />
       )}
@@ -251,19 +286,22 @@ function ItemDetails() {
 /** On a Mac, the details can be changed right there. */
 export function ItemDetailsPage() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const layout = useLayout()
-  /** The item that has changes, which stay in the form when the window gets narrow. */
-  const [changedId, setChangedId] = useState<string>()
+  // Another day of the same series is another form.
+  const address = `${id} ${params.get('occurrence')}`
+  /** What has changes, which stay in the form when the window gets narrow. */
+  const [changed, setChanged] = useState<string>()
   const handleChanged = useCallback(
     (isChanged: boolean) => {
-      setChangedId(isChanged ? id : undefined)
+      setChanged(isChanged ? address : undefined)
     },
-    [id],
+    [address],
   )
-  if (layout === 'phone' && changedId !== id) return <ItemDetails />
+  if (layout === 'phone' && changed !== address) return <ItemDetails />
   return (
     <div className={`h-full ${layout === 'phone' ? 'bg-bg-grouped pt-safe-top' : ''}`}>
-      <ItemEditor key={id} id={id} onChangedChange={handleChanged} />
+      <ItemEditor key={address} id={id} onChangedChange={handleChanged} />
     </div>
   )
 }

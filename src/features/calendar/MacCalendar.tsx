@@ -4,14 +4,23 @@ import { getViewTitle, moveView, type View } from '../../../shared/calendarViews
 import type { LocalDate } from '../../../shared/localTime'
 import { getMonthIndex } from '../../../shared/monthGrid'
 import type { NewItemTimes } from '../../../shared/newItemTimes'
+import { SINGLE_KEY } from '../../../shared/recurrence'
 import type { Shortcut } from '../../../shared/shortcuts'
 import { WEEKDAYS } from '../../../shared/weekdays'
 import { useLayer } from '../../app/layers'
 import { useCalendarData } from '../../data/calendarData'
-import { useDeleteItem } from '../../data/useDeleteItem'
+import {
+  countReplacements,
+  followReplacements,
+  hasOccurrence,
+  isUnknown,
+} from '../../data/replacedOccurrences'
+import { useDeleteItem, useDeleteOccurrence } from '../../data/useDeleteItem'
+import type { VisibleItem } from '../../data/visibleItems'
+import { useScopeQuestion } from '../items/useScopeQuestion'
 import { ChosenCalendar, useChosenCalendar } from './mac/chosenCalendar'
 import { DayPanel } from './mac/DayPanel'
-import type { Entry } from './mac/gridEntries'
+import { isStored, type Entry } from './mac/gridEntries'
 import { MacShell } from './mac/MacShell'
 import {
   findEntryElements,
@@ -21,7 +30,7 @@ import {
   useOpenItem,
 } from './mac/openItem'
 import { TitleBar } from './mac/Toolbar'
-import { rememberDay, useLastView } from './mac/useLastView'
+import { getLeftDay, rememberDay, rememberLeftDay, useLastView } from './mac/useLastView'
 import { useMacFiles } from './mac/useMacFiles'
 import {
   queueShortcut,
@@ -70,11 +79,13 @@ function isMeant(elements: HTMLElement[]): boolean {
 
 export function MacCalendar({ view: addressView, date: addressDate, today, timezone }: Props) {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
   const openOnTop = useOpenOnTop()
   const { isTop } = useLayer()
   const { items } = useCalendarData()
   const deleteItem = useDeleteItem()
+  const deleteOccurrence = useDeleteOccurrence()
+  const { askScope, askDeleteScope, question } = useScopeQuestion()
   const lastView = useLastView(addressView)
   const openItem = useOpenItem()
   // A year has no items, so the month of the open one shows instead.
@@ -85,12 +96,25 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
     addressDate,
     openItem,
     today,
+    getLeftDay(key),
   )
   const { files } = useMacFiles(view !== 'year')
   const Grid = files?.EventGrid
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  /** With the number of replacements then, as another occurrence can be selected at the same address later */
+  const [selection, setSelection] = useState<{ id: string; since: number } | null>(null)
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelection(id === null ? null : { id, since: countReplacements() })
+  }, [])
+  // Dragging can give an occurrence another item and date.
+  const [itemId = '', itemKey = SINGLE_KEY] = selection?.id.split(' ') ?? []
+  const selected = followReplacements({ id: itemId, key: itemKey }, selection?.since)
+  const selectedId = selection === null ? null : `${selected.id} ${selected.key}`
   const openId = openItem?.entryId ?? null
-  if (openId !== null && openId !== selectedId) setSelectedId(openId)
+  const [lastOpenId, setLastOpenId] = useState<string | null>(null)
+  if (openId !== lastOpenId || (openId !== null && selection === null)) {
+    setLastOpenId(openId)
+    if (openId !== null) setSelectedId(openId)
+  }
   /** Its items stand out. */
   const { chosen, choose } = useChosenCalendar()
   const [scrollCount, setScrollCount] = useState(0)
@@ -98,6 +122,10 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
   useEffect(() => {
     rememberDay(date, today)
   }, [date, today])
+  const isFollowed = getViewPath(lastView, date) === getViewPath(lastView, addressDate)
+  useEffect(() => {
+    if (!openItem) rememberLeftDay(key, isFollowed ? null : date)
+  }, [key, date, isFollowed, openItem])
 
   const show = (nextView: View, nextDate: LocalDate) => {
     const path = getViewPath(nextView, nextDate)
@@ -121,10 +149,15 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
       show(view, today)
       setScrollCount((count) => count + 1)
     },
-    /** The one place that opens an item. Its element can be found by its data-entry. */
-    openEntry: ({ id, item, occurrence }: Entry) => {
-      if (!openOnTop(getItemPath(item.id, occurrence.key))) return
-      setSelectedId(id)
+    /**
+     * The one place that opens an item. Its element can be found by its data-entry. Saving the item that was
+     * open before can have moved this one, since that number of replacements.
+     */
+    openEntry: ({ item, occurrence }: Entry, since: number) => {
+      const { id, key } = followReplacements({ id: item.id, key: occurrence.key }, since)
+      const latest = items.find((other) => other.id === id)
+      if (latest ? !hasOccurrence(latest, key) : isUnknown({ id, key })) return
+      if (openOnTop(getItemPath(id, key))) setSelectedId(`${id} ${key}`)
     },
     openOnTop,
   }
@@ -160,13 +193,21 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
       now.goToToday()
     })
   }
-  const deleteSelected = () => {
+  const deleteSelected = async () => {
     if (selectedId === null || !isMeant(findEntryElements(selectedId))) return
-    const item = items.find(({ id }) => id === selectedId.split(' ')[0])
-    // Series can be deleted when the app asks which occurrences are meant.
-    if (item?.rrule !== null) return
+    const { id, key } = selected
+    const item = items.find((other) => other.id === id)
+    // One that is on its way has no version yet that could be deleted.
+    if (!item || !isStored(item)) return
+    if (item.rrule === null) {
+      setSelectedId(null)
+      void deleteItem(item)
+      return
+    }
+    const scope = await askDeleteScope(item.kind)
+    if (scope === null) return
     setSelectedId(null)
-    void deleteItem(item)
+    void deleteOccurrence(item, key, scope)
   }
 
   const handleShortcut = (shortcut: Shortcut) => {
@@ -176,6 +217,10 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
         break
       case 'new':
         actions.openOnTop(getNewItemPath(date))
+        break
+      case 'tasks':
+        // The same as the button in the toolbar
+        actions.openOnTop('/tasks')
         break
       case 'today':
         actions.goToToday()
@@ -190,7 +235,7 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
         actions.openOnTop('/search')
         break
       case 'delete':
-        deleteSelected()
+        void deleteSelected()
         break
       case 'escape':
         if (selectedId === null) choose(null)
@@ -207,8 +252,9 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
   const openFromGrid = useCallback((entry: Entry) => {
     // A click on the open item changes nothing.
     if (entry.id === getOpenItem()?.entryId) return
+    const since = countReplacements()
     latestRun.current((now) => {
-      now.openEntry(entry)
+      now.openEntry(entry, since)
     })
   }, [])
   const createFromGrid = useCallback((times: NewItemTimes) => {
@@ -216,9 +262,17 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
       now.openOnTop(getTimedItemPath(times))
     })
   }, [])
+  const latestAsk = useRef(askScope)
+  useLayoutEffect(() => {
+    latestAsk.current = askScope
+  })
+  const askFromGrid = useCallback(
+    ({ kind }: VisibleItem) => latestAsk.current({ kind, canBeAlone: true }),
+    [],
+  )
   const deselect = useCallback(() => {
     setSelectedId(null)
-  }, [])
+  }, [setSelectedId])
 
   const isDay = view === 'day'
   return (
@@ -274,6 +328,7 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
                   onOpen={openFromGrid}
                   onDeselect={deselect}
                   onCreate={createFromGrid}
+                  onAskScope={askFromGrid}
                   onShowWeeks={onShowWeeks}
                 />
               </ShownMonth>
@@ -281,6 +336,7 @@ export function MacCalendar({ view: addressView, date: addressDate, today, timez
           )
         )}
       </main>
+      {question}
     </MacShell>
   )
 }

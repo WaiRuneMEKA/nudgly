@@ -33,6 +33,8 @@ export interface AlertProps {
   /** Those that fit the schedule */
   alerts: Reminder[]
   schedule: Schedule
+  /** An alert at a fixed time is not offered then. */
+  repeats: boolean
   timezone: string
   allDayTime: string
   now: Date
@@ -40,7 +42,15 @@ export interface AlertProps {
 }
 
 /** What a form shows for each alert, and for one more to add another. */
-export function getAlertRows({ alerts, schedule, timezone, allDayTime, now, onChange }: AlertProps) {
+export function getAlertRows({
+  alerts,
+  schedule,
+  repeats,
+  timezone,
+  allDayTime,
+  now,
+  onChange,
+}: AlertProps) {
   const type = getScheduleType(schedule)
 
   /** Close to the item, and tomorrow for a task without a date */
@@ -68,7 +78,7 @@ export function getAlertRows({ alerts, schedule, timezone, allDayTime, now, onCh
           value: getAlertKey(choice),
           label: getAlertLabel(choice, schedule.kind, timezone),
         })),
-        { value: FIXED, label: 'On date and time' },
+        ...(repeats ? [] : [{ value: FIXED, label: 'On date and time' }]),
       ],
       choose: (value: string) => {
         if (value === FIXED) replace(createFixed())

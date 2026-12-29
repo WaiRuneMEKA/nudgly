@@ -45,16 +45,19 @@ export const createItemRow = (id: string) => ({
 })
 export type ItemRow = ReturnType<typeof createItemRow>
 
+export interface StateRow {
+  item_id: string
+  occurrence_key: string
+  completed_at: string | null
+  is_cancelled: boolean
+}
+
 export interface Tables {
   user_settings: object[]
   categories: CategoryRow[]
   items: ItemRow[]
   reminders: { id: string; item_id: string }[]
-  occurrence_states: {
-    item_id: string
-    occurrence_key: string
-    completed_at: string | null
-  }[]
+  occurrence_states: StateRow[]
 }
 
 const createId = (group: number, number: number) =>
@@ -175,7 +178,7 @@ export function createSampleData(): Tables {
         occurrence_key: 'single',
         completed_at: '2026-12-22T05:00:00+00:00',
         is_cancelled: false,
-      } as Tables['occurrence_states'][number],
+      },
     ],
   }
 }

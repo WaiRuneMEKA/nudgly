@@ -20,7 +20,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { dragItem, type Block, type Drag } from '../../../../shared/calendarBlocks'
+import {
+  dragItem,
+  getBlock,
+  isSameTime,
+  type Block,
+  type Drag,
+} from '../../../../shared/calendarBlocks'
 import { getDayHeading } from '../../../../shared/calendarViews'
 import {
   formatClock,
@@ -37,15 +43,18 @@ import {
 } from '../../../../shared/localTime'
 import { getMonthIndex } from '../../../../shared/monthGrid'
 import { getHalfHour, getMarkedTimes, type NewItemTimes } from '../../../../shared/newItemTimes'
+import { getFirstOccurrence } from '../../../../shared/recurrence'
+import { getOccurrenceItem, type ScheduleColumns } from '../../../../shared/schedule'
 import { WEEKDAYS } from '../../../../shared/weekdays'
 import { DRAWN_WEEKS, getWeekDate, WEEK_COUNT } from '../../../../shared/weekGrid'
 import { useCalendarData, type CalendarData } from '../../../data/calendarData'
+import type { Scope } from '../../../data/occurrences'
+import { hasOccurrence } from '../../../data/replacedOccurrences'
 import type { VisibleItem } from '../../../data/visibleItems'
 import { useNow } from '../../../lib/useNow'
 // Here, so that they are in the file that only a Mac loads, see useMacFiles.ts.
 export { ItemPopover } from '../../items/mac/ItemPopover'
 export { MessagePopover } from '../../items/mac/ItemView'
-export { SeriesPopover } from '../../items/mac/SeriesPopover'
 import { EntryContent } from './EntryContent'
 import { createGridEvents, getRange, toGridDate, type Entry, type GridView } from './gridEntries'
 import {
@@ -80,14 +89,22 @@ const closePopover = () => {
   document.querySelector(`[${POPOVER_CLOSE}]`)?.closest('button')?.click()
 }
 
-const SCHEDULE = ['all_day', 'start_at', 'end_at', 'start_date', 'end_date', 'timezone'] as const
+/** The server writes the same time in another way than the app. */
 const hasSameSchedule = (a: VisibleItem, b: VisibleItem) =>
-  SCHEDULE.every((column) => a[column] === b[column])
+  isSameTime(a, b) && a.timezone === b.timezone && a.rrule === b.rrule
 
 interface EventChange {
   event: EventApi
   oldEvent: EventApi
   revert: () => void
+}
+
+/** The last drop, while the calendar still has the item from before it */
+interface OwnMove {
+  from: Entry
+  to: ScheduleColumns
+  /** Cancels it before the user is asked, because the occurrence was dragged again. */
+  takeBack: () => void
 }
 
 /** What the calendar shows while something is dragged */
@@ -113,6 +130,8 @@ export interface EventGridProps {
   onOpen: (entry: Entry) => void
   onDeselect: () => void
   onCreate: (times: NewItemTimes) => void
+  /** Asks which occurrences of a series were dragged. */
+  onAskScope: (item: VisibleItem) => Promise<Scope | null>
   /** What a month shows, whenever that changes */
   onShowWeeks: (weeks: ShownWeeks) => void
 }
@@ -156,15 +175,16 @@ interface GridProps extends EventGridProps {
   /** As it is now, also while the button is down */
   getItem: (id: string) => VisibleItem | undefined
   moveItem: CalendarData['moveItem']
+  moveOccurrence: CalendarData['moveOccurrence']
 }
 
 /** Month, week and day. This file and all that it needs is only loaded on a Mac. */
 export const EventGrid = memo(function EventGrid(props: EventGridProps) {
-  const { items, moveItem } = useCalendarData()
+  const { items, moveItem, moveOccurrence } = useCalendarData()
   const openItem = useOpenItem()
-  const latest = useRef({ items, moveItem })
+  const latest = useRef({ items, moveItem, moveOccurrence })
   useLayoutEffect(() => {
-    latest.current = { items, moveItem }
+    latest.current = { items, moveItem, moveOccurrence }
   })
   const getItem = useCallback(
     (id: string) => latest.current.items.find((item) => item.id === id),
@@ -174,9 +194,15 @@ export const EventGrid = memo(function EventGrid(props: EventGridProps) {
     (item, schedule) => latest.current.moveItem(item, schedule),
     [],
   )
+  const moveOne = useCallback<CalendarData['moveOccurrence']>(
+    (...move) => latest.current.moveOccurrence(...move),
+    [],
+  )
   // New items would take the one away that is held.
   const shown = useWhenReleased(useMemo(() => ({ items, openItem }), [items, openItem]))
-  return <Grid {...props} {...shown} getItem={getItem} moveItem={move} />
+  return (
+    <Grid {...props} {...shown} getItem={getItem} moveItem={move} moveOccurrence={moveOne} />
+  )
 })
 
 const Grid = memo(function Grid({
@@ -191,11 +217,13 @@ const Grid = memo(function Grid({
   onOpen,
   onDeselect,
   onCreate,
+  onAskScope,
   onShowWeeks,
   items,
   openItem,
   getItem,
   moveItem,
+  moveOccurrence,
 }: GridProps) {
   const calendar = useRef<CalendarRef>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -242,9 +270,11 @@ const Grid = memo(function Grid({
   // FullCalendar keeps a dropped item where it is until it gets a new list. So each answer to a move
   // makes one, also when it leaves the items as they were.
   const item = openItem?.item
-  const canDrag = openItem?.isChanged !== true
+  const isChanged = openItem?.isChanged === true
+  /** The series with a drop that has no answer yet. Their other occurrences can change with it. */
+  const [moving, setMoving] = useState<readonly string[]>([])
   const replacement =
-    item && (openItem.isChanged || !items.some(({ id }) => id === item.id)) ? item : null
+    item && (isChanged || !items.some(({ id }) => id === item.id)) ? openItem : null
   const { events: latestEvents } = useMemo(
     () => ({
       moveCount,
@@ -254,10 +284,11 @@ const Grid = memo(function Grid({
         days,
         timezone,
         replacement,
-        canDrag,
+        ({ id }) =>
+          !isChanged && !moving.includes(id) && (id !== replacement?.item?.id || replacement.aloneKey === null),
       ),
     }),
-    [moveCount, items, isMonth, days, timezone, replacement, canDrag],
+    [moveCount, items, isMonth, days, timezone, replacement, isChanged, moving],
   )
   // A quick drop comes before the calendar has the handlers of the next render.
   const latestItems = useRef(items)
@@ -265,8 +296,11 @@ const Grid = memo(function Grid({
     latestItems.current = items
   })
   const draggedEvents = useRef(latestEvents)
+  const ownMove = useRef<OwnMove | null>(null)
   const startDrag = () => {
     setDragging(true)
+    // With a new list, the last drop is in the items.
+    if (!held) ownMove.current = null
     draggedEvents.current = held?.events ?? latestEvents
     setHeld({ events: draggedEvents.current, droppedOn: null })
     // It has no changes, because nothing could be dragged then.
@@ -332,24 +366,71 @@ const Grid = memo(function Grid({
   }, [entryId, block, date, isMonth])
 
   const handleDrag = ({ event, oldEvent, revert }: EventChange, edge: Drag['edge']) => {
-    const { item: shownItem } = getEntry(oldEvent)
+    const entry = getEntry(oldEvent)
+    const { item: shownItem, occurrence } = entry
+    const isSeries = shownItem.rrule !== null
+    // Dropped a moment ago, and dragged again before the calendar has got its new list
+    const own = ownMove.current?.from === entry ? ownMove.current : null
     // The answer to its last move can have come while it was held. Another change from elsewhere is not
     // what the user saw, and saving tells about it.
     const latestItem = getItem(shownItem.id)
-    const item = latestItem && hasSameSchedule(latestItem, shownItem) ? latestItem : shownItem
+    const isKnown =
+      latestItem &&
+      (isSeries
+        ? hasSameSchedule(latestItem, shownItem) && hasOccurrence(latestItem, occurrence.key)
+        : hasSameSchedule(latestItem, { ...shownItem, ...own?.to }))
+    const item = isKnown ? latestItem : shownItem
+    const single = isSeries ? { ...getOccurrenceItem(item, occurrence), rrule: null } : item
+    const placed = own ? { ...single, ...own.to } : single
+    const time = own && getFirstOccurrence(placed, [])?.time
+    const before = time
+      ? getBlock(time, isMonth ? 'month' : 'timeline', timezone)
+      : (oldEvent.extendedProps.block as Block)
     const { start, end, allDay } = event
     const after = start && { start: start.getTime(), end: end?.getTime() ?? null, allDay }
-    const before = oldEvent.extendedProps.block as Block
-    const schedule = after && dragItem(item, { before, after, edge }, new Date(), timezone)
+    const schedule = after && dragItem(placed, { before, after, edge }, new Date(), timezone)
     if (!schedule) {
       revert()
       return
     }
+    own?.takeBack()
+    let isTakenBack = false
+    let takeBack: () => void = () => undefined
+    const askScope = () =>
+      new Promise<Scope | null>((resolve) => {
+        takeBack = () => {
+          isTakenBack = true
+          resolve(null)
+        }
+        // A question would take the button away from another drag that has started already.
+        whenReleased(() => {
+          if (!isTakenBack) void onAskScope(item).then(resolve)
+        })
+      })
     // The items know about the move a moment later. Until then, the old list would show the item at its old
     // place again.
     const dropped = { events: draggedEvents.current, droppedOn: latestItems.current }
     setHeld(dropped)
-    void moveItem(item, schedule).then(() => {
+    let moved: Promise<void>
+    if (!isSeries) moved = moveItem(item, schedule)
+    // It is back where it came from.
+    else if (isSameTime(schedule, single)) moved = Promise.resolve()
+    else {
+      setMoving((ids) => [...ids, item.id])
+      moved = moveOccurrence(item, occurrence.key, schedule, askScope).then(() => {
+        whenReleased(() => {
+          setMoving((ids) => ids.toSpliced(ids.indexOf(item.id), 1))
+        })
+      })
+    }
+    ownMove.current = {
+      from: entry,
+      to: schedule,
+      takeBack: () => {
+        takeBack()
+      },
+    }
+    void moved.then(() => {
       whenReleased(() => {
         setHeld((now) => (now === dropped ? null : now))
         setMoveCount((count) => count + 1)
@@ -434,6 +515,11 @@ const Grid = memo(function Grid({
       }}
       eventResize={(info) => {
         handleDrag(info, info.startDelta.milliseconds || info.startDelta.days ? 'start' : 'end')
+      }}
+      // When something else is drawn between the last movement and the drop, FullCalendar takes itself for
+      // another calendar and does not tell about the drop. A new list puts the item back.
+      eventLeave={() => {
+        setMoveCount((count) => count + 1)
       }}
       // Items
       eventContent={(info) => <EntryContent info={info} isSelected={isSelected(info)} />}

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(206);
+select plan(218);
 
 insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-00000000000a', 'a@example.com'),
@@ -187,7 +187,8 @@ select throws_ok('update public.items set timezone = ''Mars/Olympus''', '22023',
 select lives_ok(format('update public.items set rrule = %L', rule), 'accepts ' || rule)
 from unnest(array[
   'FREQ=DAILY', 'FREQ=WEEKLY;BYDAY=MO', 'FREQ=WEEKLY;BYDAY=MO,WE,SU', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
-  'FREQ=MONTHLY', 'FREQ=YEARLY;UNTIL=20281228', 'FREQ=DAILY;UNTIL=20261228'
+  'FREQ=MONTHLY', 'FREQ=YEARLY;UNTIL=20281228', 'FREQ=DAILY;UNTIL=20261228',
+  'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=MO', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU;WKST=SA;UNTIL=20270107'
 ]) rule;
 select throws_ok(format('update public.items set rrule = %L', rule), '23514', null, 'rejects ' || rule)
 from unnest(array[
@@ -195,6 +196,10 @@ from unnest(array[
   'RRULE:FREQ=DAILY', E'FREQ=DAILY\n', 'FREQ=WEEKLY', 'FREQ=WEEKLY;BYDAY=WE,MO', 'FREQ=WEEKLY;BYDAY=MO,MO',
   'FREQ=WEEKLY;BYDAY=XX', 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO', 'FREQ=WEEKLY;INTERVAL=3;BYDAY=MO',
   'FREQ=DAILY;UNTIL=20261228T000000Z', 'FREQ=DAILY;UNTIL=20270230',
+  'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=SU', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=XX',
+  'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;WKST=TH',
+  'FREQ=WEEKLY;BYDAY=MO,WE;WKST=TH', 'FREQ=WEEKLY;INTERVAL=2;WKST=TH;BYDAY=MO,WE',
+  'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270107;WKST=TH', 'FREQ=DAILY;WKST=TH',
   -- The start (a Monday) must be the first occurrence.
   'FREQ=WEEKLY;BYDAY=TU', 'FREQ=DAILY;UNTIL=20261227'
 ]) rule;
@@ -240,11 +245,16 @@ from (values
 select is((select array_agg(on_date order by number) from private.list_occurrences(
     '2026-12-28', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU', '2026-12-01', '2027-01-31')),
   '{2026-12-28,2027-01-10,2027-01-11,2027-01-24,2027-01-25}'::date[], 'and in the list of dates');
+-- The weeks of a series that moved by four days start on Thursday.
+select is((select array_agg(on_date order by number) from private.list_occurrences(
+    '2027-01-01', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,SU;WKST=TH', '2026-12-01', '2027-01-31')),
+  '{2027-01-01,2027-01-03,2027-01-15,2027-01-17,2027-01-29,2027-01-31}'::date[], 'every second week from Thursday');
 select ok((select provolatile = 'i' and not prosecdef and proconfig = array['search_path=""']
     and has_function_privilege('authenticated', oid, 'EXECUTE')
     and has_function_privilege('service_role', oid, 'EXECUTE')
-  from pg_proc where oid = 'private.is_occurrence(date, text, date)'::regprocedure),
-  'is_occurrence is immutable, has an empty search_path and can be executed by those who write items');
+  from pg_proc where oid = name::regprocedure),
+  name || ' is immutable, has an empty search_path and can be executed by those who write items')
+from unnest(array['private.is_occurrence(date, text, date)', 'private.is_rrule(text)']) name;
 
 -- rev ----------------------------------------------------------------------------------------------
 create function pg_temp.bump_of(sql text) returns integer language plpgsql as $$

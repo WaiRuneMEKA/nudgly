@@ -2,26 +2,31 @@ import { ExternalLink } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { getFirstEntry } from '../../../../shared/calendarDays'
-import { getRepeatValue, getScheduleLine } from '../../../../shared/dateLines'
+import { getScheduleLine } from '../../../../shared/dateLines'
 import { addDays, getLocalDate } from '../../../../shared/localTime'
+import { SINGLE_KEY } from '../../../../shared/recurrence'
+import { describeRepeat } from '../../../../shared/repeatChoices'
 import { getScheduleType, moveStart, setAllDay } from '../../../../shared/schedule'
 import { stepDateTime } from '../../../../shared/typedTimes'
 import { toWebUrl } from '../../../../shared/webUrl'
 import { ActionSheet } from '../../../components/ActionSheet'
 import { useCalendarData } from '../../../data/calendarData'
 import { hasSameFields, isOlder, type ItemWithDetails } from '../../../data/items'
-import { useDeleteItem } from '../../../data/useDeleteItem'
-import { useItemPanel, type OpenItem } from '../../calendar/mac/openItem'
+import { hasOccurrence, type OccurrenceAddress } from '../../../data/replacedOccurrences'
+import { useDeleteItem, useDeleteOccurrence } from '../../../data/useDeleteItem'
+import { NO_PLACE, useItemPanel, type OpenItem } from '../../calendar/mac/openItem'
 import { getAlertRows } from '../alertFields'
 import { DiscardQuestion } from '../DiscardQuestion'
-import { getDefaultTitle, type ItemDraft } from '../draft'
+import { getDefaultTitle, repeats, type ItemDraft } from '../draft'
 import { findOccurrence, isDated } from '../occurrence'
-import { createPreview } from '../preview'
+import { createPreview, toAlone, toSeries } from '../preview'
 import { PRIORITIES } from '../priorities'
-import { FAILURES, type ItemFormState } from '../useItemForm'
+import { FAILURES, type AskScope, type ItemFormState } from '../useItemForm'
+import { useScopeQuestion } from '../useScopeQuestion'
 import { CircleButton } from './CircleButton'
 import { Checkbox, DateSummary, FIELD_TEXT, Group, Input, Row, Select } from './fields'
 import { ItemView } from './ItemView'
+import { RepeatFields } from './RepeatFields'
 import { DateField, TIME_STEP, TimeField } from './TypedField'
 import { useAutoSave } from './useAutoSave'
 
@@ -35,13 +40,22 @@ const NAMES = [
   'url',
   'notes',
   'schedule',
+  'repeat',
   'alerts',
 ] as const
 
 /** The circle of a task. A new one has to be saved first. */
-function Circle({ item, color }: { item: ItemWithDetails | undefined; color: string }) {
+function Circle({
+  item,
+  occurrenceKey,
+  color,
+}: {
+  item: ItemWithDetails | undefined
+  occurrenceKey: string | null
+  color: string
+}) {
   const { setCompleted } = useCalendarData()
-  const occurrence = item?.kind === 'task' ? findOccurrence(item, null) : undefined
+  const occurrence = item?.kind === 'task' ? findOccurrence(item, occurrenceKey) : undefined
   return (
     <CircleButton
       title={item?.title ?? ''}
@@ -188,6 +202,7 @@ function AlertFields({ form }: { form: ItemFormState }) {
   const rows = getAlertRows({
     alerts,
     schedule,
+    repeats: repeats(form),
     timezone,
     allDayTime: allDayAlertTime,
     now,
@@ -252,6 +267,7 @@ function Messages({ form, hasStayed }: { form: ItemFormState; hasStayed: boolean
     isBlank ? (hasStayed ? 'Type a title. Without one it cannot be saved.' : '') : errors.title?.message,
     errors.location?.message,
     errors.schedule?.message,
+    errors.repeat?.message,
     errors.course?.message,
     // Not while the address is still being typed.
     touchedFields.url || hasStayed ? errors.url?.message : undefined,
@@ -290,22 +306,60 @@ function Messages({ form, hasStayed }: { form: ItemFormState; hasStayed: boolean
   )
 }
 
+/**
+ * Saving can give an occurrence another item and date. Where it is as soon as the calendar shows it there,
+ * which is a moment before the form closes. Null before that, and when it has stayed.
+ */
+function getMovedAddress(
+  form: ItemFormState,
+  allItems: readonly ItemWithDetails[],
+): OccurrenceAddress | null {
+  const { item, occurrenceKey } = form
+  if (!item || occurrenceKey === null) return null
+  const { id, key } = form.getAddress()
+  if (id === item.id && key === occurrenceKey) return null
+  const isShown = allItems.some(
+    (other) =>
+      other.id === id && (id !== item.id || isOlder(item, other)) && hasOccurrence(other, key),
+  )
+  return isShown ? { id, key } : null
+}
+
+/**
+ * The entry of what a try to save has created when its answer was lost. The form has the same occurrence
+ * and shows it already.
+ */
+function getCopyId(
+  form: ItemFormState,
+  latest: ItemWithDetails | undefined,
+  allItems: readonly ItemWithDetails[],
+): string | null {
+  if (form.occurrenceKey === null || !form.hasTried()) return null
+  const created = allItems.find(({ id }) => id === form.newId)
+  const copy = created ?? (latest && form.isTried(latest) ? latest : undefined)
+  const occurrence = copy && findOccurrence(copy, null)
+  return occurrence ? `${copy.id} ${occurrence.key}` : null
+}
+
 interface Props {
   form: ItemFormState
   /** The newest version that this device knows, or undefined for a new item */
   latest: ItemWithDetails | undefined
+  askScope: AskScope
 }
 
 /** An item to look at and to change, beside its place in the calendar. It saves itself when it is left. */
-export function ItemPopover({ form, latest }: Props) {
-  const { item, id, initial, context, control, register, guard, category, original } = form
+export function ItemPopover({ form, latest, askScope }: Props) {
+  const { item, id, occurrenceKey, initial, context, control, register, guard, category, original } = form
   const { schedule, calendarOptions, changeCategory, setPriority, openTexts } = form
   const { leave, isSaving } = form
   const { timezone } = context
   const isInPanel = useItemPanel() !== null
   const deleteItem = useDeleteItem()
+  const deleteOccurrence = useDeleteOccurrence()
   const [isDeleting, setIsDeleting] = useState(false)
-  const { finish, stay, hasStayed } = useAutoSave(form, isDeleting)
+  const { askDeleteScope, question: scopeQuestion } = useScopeQuestion()
+  const { finish, cancel, stay, hasStayed } = useAutoSave(form, isDeleting, askScope)
   const [isExpanded, setIsExpanded] = useState(false)
   const [hasNotes, setHasNotes] = useState(false)
   const [hasExtras, setHasExtras] = useState(false)
@@ -313,7 +367,7 @@ export function ItemPopover({ form, latest }: Props) {
   const [question, setQuestion] = useState(false)
 
   const values = useWatch({ control, name: NAMES })
-  const [categoryId, title, location, course, priority, url, notes, , alerts] = values
+  const [categoryId, title, location, course, priority, url, notes, , repeat, alerts] = values
   const isTask = schedule.kind === 'task'
   const kind = isTask ? 'Task' : 'Event'
 
@@ -330,13 +384,17 @@ export function ItemPopover({ form, latest }: Props) {
   // Another device can change it while it is open. What someone types here stays.
   const { isDirty } = form.formState
   const isChanged = isDirty || Object.keys(openTexts).length > 0 || form.hasTried() || isSaving
+  const newerKey =
+    latest?.rrule == null ? null : findOccurrence(latest, occurrenceKey)?.key
   const newer =
     !isChanged &&
     !isDeleting &&
     // Texts from the version before are only put into the form after its first render.
     Object.keys(form.typed).length === 0 &&
     item !== null &&
-    latest?.rrule === null &&
+    latest !== undefined &&
+    // The occurrence can be gone, and then there is nothing to load.
+    newerKey !== undefined &&
     // The list can still be from before the version that was loaded on its own.
     isOlder(item, latest) &&
     !hasSameFields(latest, item)
@@ -344,7 +402,7 @@ export function ItemPopover({ form, latest }: Props) {
       : null
   const { onLoadNewVersion } = form
   useEffect(() => {
-    if (newer) onLoadNewVersion(newer, {}, false)
+    if (newer && newerKey !== undefined) onLoadNewVersion(newer, {}, newerKey, false)
   })
 
   const color = category?.color ?? UNKNOWN_COLOR
@@ -358,6 +416,7 @@ export function ItemPopover({ form, latest }: Props) {
       url,
       notes,
       schedule,
+      repeat,
       alerts,
     }
     const shown = isDiscarding ? initial : draft
@@ -371,6 +430,7 @@ export function ItemPopover({ form, latest }: Props) {
     url,
     notes,
     schedule,
+    repeat,
     alerts,
     isDiscarding,
     initial,
@@ -381,18 +441,31 @@ export function ItemPopover({ form, latest }: Props) {
     timezone,
     original,
   ])
-  const isGone = isDeleting && !latest
+  const isGone = isDeleting && !(latest && hasOccurrence(latest, occurrenceKey ?? SINGLE_KEY))
+  const { allItems } = useCalendarData()
+  const moved = getMovedAddress(form, allItems)
+  const copyId = getCopyId(form, latest, allItems)
   // Marked times are kept when it closes, so they are not saved yet either.
-  const isUnsaved = isChanged || form.isMarked
+  const isUnsaved = (isChanged && !(isSaving && moved)) || form.isMarked
+  const itemId = moved?.id ?? id
+  const aloneKey = moved?.key ?? occurrenceKey
   const openItem = useMemo((): OpenItem => {
-    const occurrence = preview && findOccurrence(preview, null)
-    if (!occurrence || isGone) return { entryId: null, item: null, days: null, isChanged: isUnsaved }
-    if (!isDated(occurrence)) {
-      return { entryId: `${id} ${occurrence.key}`, item: null, days: null, isChanged: isUnsaved }
+    const shown = preview && (occurrenceKey === null ? toSeries(preview) : toAlone(preview, occurrenceKey))
+    const placed = shown && (occurrenceKey === null ? shown : { ...shown, rrule: null })
+    const occurrence = placed && findOccurrence(placed, null)
+    if (!occurrence || isGone) return { ...NO_PLACE, isChanged: isUnsaved }
+    const entryId = `${itemId} ${aloneKey ?? occurrence.key}`
+    if (!isDated(occurrence)) return { ...NO_PLACE, entryId, isChanged: isUnsaved }
+    const { first, last } = getFirstEntry(placed, occurrence, timezone)
+    return {
+      entryId,
+      item: { ...shown, id: itemId },
+      aloneKey,
+      copyId,
+      days: { first, last },
+      isChanged: isUnsaved,
     }
-    const { entry, first, last } = getFirstEntry(preview, occurrence, timezone)
-    return { entryId: entry.id, item: preview, days: { first, last }, isChanged: isUnsaved }
-  }, [preview, isGone, isUnsaved, id, timezone])
+  }, [preview, isGone, isUnsaved, occurrenceKey, itemId, aloneKey, copyId, timezone])
 
   const [revealedFields, expectFields] = useRevealedFocus()
   const titleField = register('title')
@@ -404,15 +477,26 @@ export function ItemPopover({ form, latest }: Props) {
     titleInput.current?.select()
   }, [isNew])
 
+  const deleteButton = useRef<HTMLButtonElement>(null)
   const remove = async () => {
     setQuestion(false)
     if (!item) return
+    const scope = occurrenceKey === null ? null : await askDeleteScope(item.kind)
+    if (occurrenceKey !== null && scope === null) {
+      // Safari gives a button no focus when it is clicked.
+      deleteButton.current?.focus({ preventScroll: true })
+      return
+    }
     setIsDeleting(true)
-    // Not the latest one, which can have changes that do not show here.
-    const seen = latest && form.isTried(latest) ? latest : item
-    const isDeleted = await deleteItem(seen, () => {
-      if (isDirty) form.showConflict()
-    })
+    const hasTried = form.hasTried()
+    const handleConflict = () => {
+      if (isDirty || hasTried) form.showConflict()
+    }
+    // Not the latest version, which can have changes that do not show here.
+    const isDeleted =
+      occurrenceKey !== null && scope
+        ? await deleteOccurrence(item, occurrenceKey, scope, handleConflict)
+        : await deleteItem(latest && form.isTried(latest) ? latest : item, handleConflict)
     if (isDeleted) {
       leave()
       return
@@ -441,9 +525,7 @@ export function ItemPopover({ form, latest }: Props) {
         onConfirm={() => {
           finish('return')
         }}
-        onCancel={() => {
-          if (!isWaiting) guard.requestLeave()
-        }}
+        onCancel={cancel}
       >
         <form
           noValidate
@@ -455,7 +537,13 @@ export function ItemPopover({ form, latest }: Props) {
         >
           <Group>
             <div className="flex min-h-[38px] items-center gap-1.5 border-b border-mac-line-strong">
-              {isTask && <Circle item={latest ?? item ?? undefined} color={color} />}
+              {isTask && (
+                <Circle
+                  item={latest ?? item ?? undefined}
+                  occurrenceKey={occurrenceKey}
+                  color={color}
+                />
+              )}
               <Input
                 aria-label="Title"
                 placeholder={`New ${kind}`}
@@ -500,14 +588,13 @@ export function ItemPopover({ form, latest }: Props) {
             {isExpanded ? (
               <div ref={revealedFields} className="py-1.5">
                 <ScheduleFields form={form} />
-                <Row label="Repeat">
-                  <span className="px-1 text-label-2">{getRepeatValue(null)}</span>
-                </Row>
+                <RepeatFields form={form} />
                 <AlertFields form={form} />
               </div>
             ) : (
               <DateSummary
                 {...line}
+                repeat={repeats(form) ? `Repeats ${describeRepeat(repeat)}` : null}
                 onOpen={() => {
                   expectFields()
                   setIsExpanded(true)
@@ -592,6 +679,7 @@ export function ItemPopover({ form, latest }: Props) {
           {!isNew && (
             <div className="flex justify-center pt-2">
               <button
+                ref={deleteButton}
                 type="button"
                 onClick={requestDelete}
                 className="h-[22px] rounded-[5px] px-2 text-accent"
@@ -617,6 +705,7 @@ export function ItemPopover({ form, latest }: Props) {
             }}
           />
         )}
+        {scopeQuestion}
         {question && (
           <ActionSheet
             message={`Are you sure you want to delete this ${kind.toLowerCase()}? Your changes are not saved.`}

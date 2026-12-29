@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { MutationObserver, QueryClient, type MutationObserverOptions } from '@tanstack/react-query'
 import { createClient } from '@supabase/supabase-js'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import {
   createAllDayAlert,
   createFixedAlert,
@@ -10,17 +10,16 @@ import {
   getDefaultAlerts,
 } from '../../shared/alertChoices'
 import { addDays } from '../../shared/localTime'
-import { getOccurrences } from '../../shared/recurrence'
+import { getOccurrences, getOccurrencesByDate } from '../../shared/recurrence'
+import { moveRepeatRule } from '../../shared/repeatChoices'
 import { setAllDay } from '../../shared/schedule'
 import {
   categoriesQuery,
   setCategoriesVisibleMutation,
   updateCategoryMutation,
 } from '../../src/data/categories'
-import { ConflictError } from '../../src/data/errors'
+import { ConflictError, NotFoundError } from '../../src/data/errors'
 import {
-  deleteOccurrenceMutation,
-  editOccurrenceMutation,
   itemsQuery,
   saveFormMutation,
   saveItemMutation,
@@ -29,6 +28,14 @@ import {
   type ItemWithDetails,
 } from '../../src/data/items'
 import { queryKeys } from '../../src/data/keys'
+import {
+  deleteOccurrenceMutation,
+  editOccurrenceMutation,
+  locateOccurrence,
+  restoreOccurrenceMutation,
+  type OccurrenceSave,
+} from '../../src/data/occurrences'
+import { followReplacements, isUnknown } from '../../src/data/replacedOccurrences'
 import { bootstrapMutation, settingsQuery, updateSettingsMutation } from '../../src/data/settings'
 import {
   createDraft,
@@ -37,6 +44,7 @@ import {
   toFields,
   type ItemDraft,
 } from '../../src/features/items/draft'
+import { getEditedItem } from '../../src/features/items/occurrence'
 import { createAppClient } from '../../src/lib/supabase'
 
 const status = JSON.parse(
@@ -106,57 +114,6 @@ test('settings and categories', async () => {
     ['Exam', true],
     ['Event', true],
   ])
-})
-
-test('a series from creating it to editing one occurrence', async () => {
-  const [created] = await run(saveItemMutation(client), {
-    category_id: await getHomeworkId(),
-    title: 'การบ้าน',
-    start_at: '2026-12-28T02:00:00Z',
-    timezone: 'Asia/Bangkok',
-    rrule: 'FREQ=DAILY',
-    reminders: [
-      { type: 'relative', minutes_before: 10, days_before: null, at_time: null, remind_at: null },
-    ],
-  })
-  if (!created) throw new Error('Nothing returned')
-  await run(setCompletedMutation(client), { itemId: created.id, key: '2026-12-29', completed: true })
-
-  const series = await getItem(created.id)
-  expect(series).toMatchObject({ kind: 'task', title: 'การบ้าน', reminders: [{ minutes_before: 10 }] })
-  const [single] = await run(editOccurrenceMutation(client), {
-    itemId: series.id,
-    key: '2026-12-29',
-    scope: 'this_only',
-    expectedRev: series.rev,
-    expectedUpdatedAt: series.updated_at,
-    fields: {
-      all_day: true,
-      start_at: null,
-      end_at: null,
-      start_date: '2026-12-31',
-      end_date: '2026-12-31',
-      reminders: [],
-    },
-  })
-  const days = { from: '2026-12-28', to: '2026-12-31', timezone: 'Asia/Bangkok' }
-  const moved = await getItem(single?.id ?? '')
-  expect(getOccurrences(moved, moved.states, days)).toMatchObject([
-    { key: 'single', time: { startDate: '2026-12-31' }, completedAt: expect.any(String) as string },
-  ])
-  const rest = await getItem(series.id)
-  expect(getOccurrences(rest, rest.states, days).map(({ key }) => key)).toEqual([
-    '2026-12-28',
-    '2026-12-30',
-    '2026-12-31',
-  ])
-  const [ended] = await run(deleteOccurrenceMutation(client), {
-    itemId: rest.id,
-    key: '2026-12-30',
-    scope: 'all_future',
-    expectedRev: rest.rev,
-  })
-  expect(ended?.rrule).toBe('FREQ=DAILY;UNTIL=20261229')
 })
 
 test('everything that the form can build', async () => {
@@ -250,11 +207,609 @@ test('showing and hiding several calendars', async () => {
   }
 })
 
-function toFormFields(item: ItemWithDetails, change: Partial<ItemDraft>) {
+function toFormFields(item: ItemWithDetails, change: Partial<ItemDraft>, key: string | null = null) {
   const context = { now: new Date(), timezone: 'Asia/Bangkok', allDayAlertTime: '09:00' }
-  const draft = readDraft(item, context)
-  return toFields({ ...draft, ...change }, 'Asia/Bangkok', { schedule: draft.schedule, item })
+  const edited = getEditedItem(item, key)
+  const draft = readDraft(edited, context)
+  const original = { schedule: draft.schedule, item: edited }
+  return toFields({ ...draft, ...change }, 'Asia/Bangkok', original)
 }
+
+describe('occurrences', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** The server does the next requests with this name, but nobody hears about it. */
+  function loseAnswers(name: string, count = 1) {
+    const { fetch } = globalThis
+    let left = count
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      const response = await fetch(request)
+      if (left === 0 || !request.url.endsWith(`/rpc/${name}`)) return response
+      left--
+      throw new TypeError('Load failed')
+    })
+  }
+
+  /** The same, and nothing can be read either. */
+  function loseConnection(name: string) {
+    const { fetch } = globalThis
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      if (request.url.endsWith(`/rpc/${name}`)) await fetch(request)
+      throw new TypeError('Load failed')
+    })
+  }
+
+  const complete = (itemId: string, key: string, completedAt?: string) =>
+    run(setCompletedMutation(client), {
+      itemId,
+      key,
+      completed: true,
+      ...(completedAt !== undefined && { completedAt }),
+    })
+
+  const TIME = '2026-12-01T08:00:00+00:00'
+
+  /** Every day from Monday, 28 December at 09:00, with the 30th and the 31st completed. */
+  async function createSeries(rrule = 'FREQ=DAILY') {
+    const [created] = await run(saveItemMutation(client), {
+      category_id: await getHomeworkId(),
+      title: 'การบ้าน',
+      start_at: '2026-12-28T02:00:00Z',
+      timezone: 'Asia/Bangkok',
+      rrule: 'FREQ=DAILY',
+      reminders: [createRelativeAlert(10)],
+    })
+    if (!created) throw new Error('Nothing returned')
+    await complete(created.id, '2026-12-30', TIME)
+    await complete(created.id, '2026-12-31', TIME)
+    const { id, rev, updated_at } = await getItem(created.id)
+    await run(saveItemMutation(client), {
+      id,
+      expected_rev: rev,
+      expected_updated_at: updated_at,
+      rrule,
+    })
+    return getItem(id)
+  }
+
+  const describeItem = ({ id }: { id: string }) =>
+    getItem(id).then((item) => {
+      const days = { from: '2026-12-28', to: '2027-01-02', timezone: 'Asia/Bangkok' }
+      return getOccurrences(item, item.states, days).map(({ key, completedAt }) => {
+        const time = completedAt === null ? '' : completedAt === TIME ? ' done' : ' done later'
+        return key + time
+      })
+    })
+
+  const createSave = (
+    item: ItemWithDetails,
+    key: string,
+    scope: OccurrenceSave['scope'],
+    change: Partial<ItemDraft>,
+  ): OccurrenceSave => ({
+    item,
+    key,
+    scope,
+    newId: crypto.randomUUID(),
+    fields: toFormFields(item, change, key),
+    tried: [],
+  })
+  const save = (occurrence: OccurrenceSave) => run(editOccurrenceMutation(client), occurrence)
+  const countItems = async () => (await queryClient.query(itemsQuery(client))).length
+
+  test('this one only, which keeps its completion', async () => {
+    const series = await createSeries()
+    const form = createSave(series, '2026-12-30', 'this_only', { title: 'Alone' })
+    const saved = await save(form)
+    expect(saved).toMatchObject({ id: form.newId, key: 'single' })
+    // Both are in the cache at once, as the server has them.
+    const cached = queryClient.getQueryData<ItemWithDetails[]>(queryKeys.items) ?? []
+    for (const item of saved.items) {
+      expect(cached.find(({ id }) => id === item.id)).toEqual(await getItem(item.id))
+    }
+    expect(followReplacements({ id: series.id, key: '2026-12-30' })).toEqual({
+      id: form.newId,
+      key: 'single',
+    })
+    await expect(getItem(form.newId)).resolves.toMatchObject({
+      title: 'Alone',
+      rrule: null,
+      start_at: '2026-12-30T02:00:00+00:00',
+      reminders: [{ minutes_before: 10 }],
+    })
+    await expect(describeItem({ id: form.newId })).resolves.toEqual(['single done'])
+    await expect(describeItem(series)).resolves.toEqual([
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-31 done',
+      '2027-01-01',
+      '2027-01-02',
+    ])
+  })
+
+  test('all future ones, which move a day with their completions', async () => {
+    const series = await createSeries()
+    const { schedule } = readDraft(getEditedItem(series, '2026-12-30'), {
+      now: new Date(),
+      timezone: 'Asia/Bangkok',
+      allDayAlertTime: '09:00',
+    })
+    const moved = { ...schedule, startDate: '2026-12-31', endDate: '2026-12-31' }
+    const form = createSave(series, '2026-12-30', 'all_future', { schedule: moved })
+    await expect(save(form)).resolves.toMatchObject({ id: form.newId, key: '2026-12-31' })
+    await expect(describeItem({ id: form.newId })).resolves.toEqual([
+      '2026-12-31 done',
+      '2027-01-01 done',
+      '2027-01-02',
+    ])
+    await expect(describeItem(series)).resolves.toEqual(['2026-12-28', '2026-12-29'])
+    // At the first occurrence, the item itself changes.
+    const rest = await getItem(series.id)
+    const first = createSave(rest, '2026-12-28', 'all_future', { title: 'Short' })
+    await expect(save(first)).resolves.toMatchObject({ id: series.id, key: '2026-12-28' })
+    await expect(getItem(series.id)).resolves.toMatchObject({ title: 'Short' })
+  })
+
+  test('a completion since the form was opened is not a conflict, a change is', async () => {
+    const series = await createSeries()
+    await complete(series.id, '2027-01-01', TIME)
+    queryClient.clear()
+    const form = createSave(series, '2026-12-31', 'all_future', { title: 'New' })
+    await save(form)
+    await expect(describeItem({ id: form.newId })).resolves.toEqual([
+      '2026-12-31 done',
+      '2027-01-01 done',
+      '2027-01-02',
+    ])
+
+    const other = await createSeries()
+    await run(saveItemMutation(client), {
+      id: other.id,
+      expected_rev: other.rev,
+      expected_updated_at: other.updated_at,
+      notes: 'Theirs',
+    })
+    const late = createSave(other, '2026-12-30', 'this_only', { title: 'Mine' })
+    await expect(save(late)).rejects.toBeInstanceOf(ConflictError)
+    await expect(getItem(other.id)).resolves.toMatchObject({ notes: 'Theirs', title: 'การบ้าน' })
+
+    // Another device has deleted the occurrence.
+    await run(deleteOccurrenceMutation(client), {
+      item: await getItem(other.id),
+      key: '2026-12-30',
+      scope: 'this_only',
+    })
+    const gone = createSave(await getItem(other.id), '2026-12-30', 'this_only', {})
+    await expect(save(gone)).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  test.each([
+    ['this_only', '2026-12-30'],
+    ['all_future', '2026-12-30'],
+    // Changes the item itself.
+    ['all_future', '2026-12-28'],
+  ] as const)('a lost answer: %s from %s', async (scope, key) => {
+    const series = await createSeries()
+    const form = createSave(series, key, scope, { title: 'First' })
+    loseAnswers('edit_occurrence')
+    await expect(save(form)).rejects.toMatchObject({ code: '' })
+    const count = await countItems()
+
+    // The same again, also when the cache has the new version by now.
+    const again = { ...form, tried: [form] }
+    const saved = await save(again)
+    const expected = await describeItem(saved)
+    expect(await countItems()).toBe(count)
+    queryClient.clear()
+    await expect(save(again)).resolves.toMatchObject({ id: saved.id, key: saved.key })
+
+    // Something else was typed since.
+    const fields = { ...form.fields, title: 'Second', notes: 'More' }
+    const last = await save({ ...again, fields })
+    expect(last).toMatchObject({ id: saved.id, key: saved.key })
+    await expect(getItem(saved.id)).resolves.toMatchObject({ title: 'Second', notes: 'More' })
+    expect(await countItems()).toBe(count)
+    await expect(describeItem(saved)).resolves.toEqual(expected)
+    expect(expected).toContain(scope === 'this_only' ? 'single done' : '2026-12-31 done')
+  })
+
+  test('after a lost answer, another scope or a change by someone else is a conflict', async () => {
+    const series = await createSeries()
+    const form = createSave(series, '2026-12-30', 'this_only', { title: 'Mine' })
+    loseAnswers('edit_occurrence')
+    await expect(save(form)).rejects.toMatchObject({ code: '' })
+    const other = { ...form, scope: 'all_future', tried: [form] } as const
+    await expect(save(other)).rejects.toBeInstanceOf(ConflictError)
+    // Loading the new version finds it.
+    expect(followReplacements({ id: series.id, key: '2026-12-30' }).id).toBe(form.newId)
+
+    const created = await getItem(form.newId)
+    await run(saveItemMutation(client), {
+      id: created.id,
+      expected_rev: created.rev,
+      expected_updated_at: created.updated_at,
+      title: 'Theirs',
+    })
+    await expect(save({ ...form, tried: [form] })).rejects.toBeInstanceOf(ConflictError)
+    await expect(getItem(form.newId)).resolves.toMatchObject({ title: 'Theirs' })
+    await run(setItemDeletedMutation(client), { item: await getItem(form.newId), deleted: true })
+    await expect(save({ ...form, tried: [form] })).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  test('the last occurrence alone leaves no empty series behind', async () => {
+    const series = await createSeries('FREQ=DAILY;UNTIL=20261228')
+    const form = createSave(series, '2026-12-28', 'this_only', { title: 'Alone' })
+    loseAnswers('edit_occurrence')
+    await expect(save(form)).rejects.toMatchObject({ code: '' })
+    await expect(save({ ...form, tried: [form] })).resolves.toMatchObject({ id: form.newId })
+    await expect(getItem(series.id)).rejects.toThrow('No such item')
+    await expect(getItem(form.newId)).resolves.toMatchObject({ title: 'Alone' })
+  })
+
+  test.each([
+    ['this_only', '2026-12-30', 'FREQ=DAILY'],
+    ['all_future', '2026-12-30', 'FREQ=DAILY'],
+    // Nothing is left, so the item moves to the trash.
+    ['all_future', '2026-12-28', 'FREQ=DAILY'],
+    ['this_only', '2026-12-28', 'FREQ=DAILY;UNTIL=20261228'],
+  ] as const)('Undo brings back %s from %s of %s', async (scope, key, rrule) => {
+    const item = await createSeries(rrule)
+    const before = await describeItem(item)
+    loseConnection('delete_occurrence')
+    const remove = () => run(deleteOccurrenceMutation(client), { item, key, scope })
+    await expect(remove()).rejects.toMatchObject({ code: '' })
+    vi.unstubAllGlobals()
+    queryClient.clear()
+    const deleted = await remove()
+    const items = await queryClient.query(itemsQuery(client))
+    const rest = items.find(({ id }) => id === item.id)
+    if (deleted.rest.deleted_at === null) {
+      expect(deleted.rest).toEqual(rest)
+      const days = await describeItem(item)
+      expect(days.some((day) => day.startsWith(key))).toBe(false)
+      // Undo also after another occurrence was completed
+      await complete(item.id, '2026-12-28', TIME)
+    } else expect(rest).toBeUndefined()
+
+    vi.unstubAllGlobals()
+    loseAnswers(
+      deleted.rest.deleted_at !== null
+        ? 'set_item_deleted'
+        : scope === 'this_only'
+          ? 'restore_occurrence'
+          : 'save_item',
+    )
+    const undo = () => run(restoreOccurrenceMutation(client), deleted)
+    await expect(undo()).rejects.toMatchObject({ code: '' })
+    queryClient.clear()
+    await undo()
+    const [first, ...others] = await describeItem(item)
+    expect(first).toBe(deleted.rest.deleted_at === null ? '2026-12-28 done' : before[0])
+    expect(others).toEqual(before.slice(1))
+  })
+
+  test('Undo of one occurrence only needs its date in the series, still deleted', async () => {
+    const remove = async (item: ItemWithDetails, key = '2026-12-30') =>
+      run(deleteOccurrenceMutation(client), { item, key, scope: 'this_only' })
+    const undo = (deleted: Awaited<ReturnType<typeof remove>>) =>
+      run(restoreOccurrenceMutation(client), deleted)
+    const edit = async (id: string, change: Partial<ItemDraft>, key = '2026-12-28') =>
+      save(createSave(await getItem(id), key, 'all_future', change))
+
+    const series = await createSeries()
+    const before = await describeItem(series)
+    const deleted = await remove(series)
+    await edit(series.id, { title: 'Renamed' })
+    await undo(deleted)
+    await expect(describeItem(series)).resolves.toEqual(before)
+    await expect(getItem(series.id)).resolves.toMatchObject({ title: 'Renamed' })
+    // Again, as after an answer that was lost
+    queryClient.clear()
+    await undo(deleted)
+    await expect(describeItem(series)).resolves.toEqual(before)
+
+    // The date went to another series.
+    const split = await createSeries()
+    const other = await remove(split)
+    const { id } = await edit(split.id, { title: 'Later' }, '2026-12-29')
+    await expect(undo(other)).rejects.toBeInstanceOf(ConflictError)
+    await expect(describeItem({ id })).resolves.not.toContain('2026-12-30 done')
+
+    // The deleted one is at another date now, and that date has one that was never deleted.
+    const shifted = await createSeries()
+    const moved = await remove(shifted)
+    const { schedule } = readDraft(await getItem(shifted.id), {
+      now: new Date(),
+      timezone: 'Asia/Bangkok',
+      allDayAlertTime: '09:00',
+    })
+    const next = { ...schedule, startDate: '2026-12-29', endDate: '2026-12-29' }
+    await edit(shifted.id, { schedule: next })
+    const days = await describeItem(shifted)
+    expect(days).toContain('2026-12-30')
+    await expect(undo(moved)).rejects.toBeInstanceOf(ConflictError)
+    await expect(describeItem(shifted)).resolves.toEqual(days)
+
+    // The same when the one that has that date now was deleted too.
+    const both = await createSeries()
+    await remove(both, '2026-12-29')
+    const second = await remove(await getItem(both.id))
+    await edit(both.id, { schedule: next })
+    const left = await describeItem(both)
+    expect(left).not.toContain('2026-12-30')
+    await expect(undo(second)).rejects.toBeInstanceOf(ConflictError)
+    await expect(describeItem(both)).resolves.toEqual(left)
+  })
+
+  test('deleting after a save whose answer was lost, with the old version', async () => {
+    const remove = (item: ItemWithDetails, key: string, scope: OccurrenceSave['scope']) =>
+      run(deleteOccurrenceMutation(client), { item, key, scope })
+    const loseSave = async (scope: OccurrenceSave['scope']) => {
+      const series = await createSeries()
+      const form = createSave(series, '2026-12-30', scope, { title: 'Mine' })
+      loseAnswers('edit_occurrence')
+      await expect(save(form)).rejects.toMatchObject({ code: '' })
+      vi.unstubAllGlobals()
+      return { series, newId: form.newId }
+    }
+
+    const alone = await loseSave('this_only')
+    // The later ones are in another item than the one that was saved alone.
+    await expect(remove(alone.series, '2026-12-30', 'all_future')).rejects.toBeInstanceOf(
+      ConflictError,
+    )
+    await expect(describeItem({ id: alone.newId })).resolves.toEqual(['single done'])
+    const days = ['2026-12-28', '2026-12-29', '2026-12-31 done', '2027-01-01', '2027-01-02']
+    await expect(describeItem(alone.series)).resolves.toEqual(days)
+    const deleted = await remove(alone.series, '2026-12-30', 'this_only')
+    await expect(getItem(alone.newId)).rejects.toThrow('No such item')
+    await run(restoreOccurrenceMutation(client), deleted)
+    await expect(describeItem({ id: alone.newId })).resolves.toEqual(['single done'])
+    await expect(describeItem(alone.series)).resolves.toEqual(days)
+
+    const split = await loseSave('all_future')
+    // They ended with the change and were not deleted.
+    await expect(remove(split.series, '2026-12-31', 'all_future')).rejects.toBeInstanceOf(
+      ConflictError,
+    )
+    await remove(split.series, '2026-12-30', 'all_future')
+    await expect(getItem(split.newId)).rejects.toThrow('No such item')
+    await expect(describeItem(split.series)).resolves.toEqual(['2026-12-28', '2026-12-29'])
+  })
+
+  test('only an own deletion counts as done when the occurrence is gone', async () => {
+    const remove = (item: ItemWithDetails, scope: OccurrenceSave['scope']) =>
+      run(deleteOccurrenceMutation(client), { item, key: '2026-12-30', scope })
+    for (const scope of ['this_only', 'all_future'] as const) {
+      // Another device, which this one hears nothing of
+      const theirs = {
+        change: (item: ItemWithDetails) =>
+          client.rpc('edit_occurrence', {
+            p_item_id: item.id,
+            p_key: '2026-12-30',
+            p_scope: scope,
+            p_expected_rev: item.rev,
+            p_expected_updated_at: item.updated_at,
+            p_new_id: crypto.randomUUID(),
+            payload: {
+              ...createSave(item, '2026-12-30', scope, { title: 'Theirs' }).fields,
+              ...(scope === 'this_only' && { rrule: null }),
+            },
+          }),
+        delete: (item: ItemWithDetails) =>
+          client.rpc('delete_occurrence', {
+            p_item_id: item.id,
+            p_key: '2026-12-30',
+            p_scope: scope,
+            p_expected_rev: item.rev,
+          }),
+      }
+      // The same after a request to delete it that has not arrived: only a deletion creates no item.
+      const unsent = await createSeries()
+      const { fetch } = globalThis
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        new Request(input, init).url.endsWith('/rpc/delete_occurrence')
+          ? Promise.reject(new TypeError('Load failed'))
+          : fetch(input, init),
+      )
+      await expect(remove(unsent, scope)).rejects.toMatchObject({ code: '' })
+      vi.unstubAllGlobals()
+      expect((await theirs.change(unsent)).error).toBeNull()
+      const changed = await describeItem(unsent)
+      await expect(remove(unsent, scope)).rejects.toBeInstanceOf(NotFoundError)
+      await expect(describeItem(unsent)).resolves.toEqual(changed)
+
+      for (const change of Object.values(theirs)) {
+        const series = await createSeries()
+        expect((await change(series)).error).toBeNull()
+        const left = await describeItem(series)
+        queryClient.clear()
+        await expect(remove(series, scope)).rejects.toBeInstanceOf(NotFoundError)
+        await expect(describeItem(series)).resolves.toEqual(left)
+      }
+
+      const series = await createSeries()
+      const before = await describeItem(series)
+      loseAnswers('delete_occurrence')
+      const deleted = await remove(series, scope)
+      vi.unstubAllGlobals()
+      expect(await describeItem(series)).not.toContain('2026-12-30 done')
+      await run(restoreOccurrenceMutation(client), deleted)
+      await expect(describeItem(series)).resolves.toEqual(before)
+    }
+  })
+
+  test('a change of all later ones that raises the rev once is not taken for a deletion', async () => {
+    // Without states that move along, only the time says what has happened.
+    const [created] = await run(saveItemMutation(client), {
+      category_id: await getHomeworkId(),
+      title: 'x',
+      start_date: '2026-12-28',
+      end_date: '2026-12-28',
+      all_day: true,
+      rrule: 'FREQ=DAILY',
+    })
+    const series = await getItem(created?.id ?? '')
+    const remove = () =>
+      run(deleteOccurrenceMutation(client), {
+        item: series,
+        key: '2026-12-30',
+        scope: 'all_future',
+      })
+    const { fetch } = globalThis
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      new Request(input, init).url.endsWith('/rpc/delete_occurrence')
+        ? Promise.reject(new TypeError('Load failed'))
+        : fetch(input, init),
+    )
+    await expect(remove()).rejects.toMatchObject({ code: '' })
+    vi.unstubAllGlobals()
+    const { error } = await client.rpc('edit_occurrence', {
+      p_item_id: series.id,
+      p_key: '2026-12-30',
+      p_scope: 'all_future',
+      p_expected_rev: series.rev,
+      p_expected_updated_at: series.updated_at,
+      p_new_id: crypto.randomUUID(),
+      payload: createSave(series, '2026-12-30', 'all_future', { title: 'Theirs' }).fields,
+    })
+    expect(error).toBeNull()
+    const left = await getItem(series.id)
+    expect(left).toMatchObject({ rev: series.rev + 1, rrule: 'FREQ=DAILY;UNTIL=20261229' })
+    await expect(remove()).rejects.toBeInstanceOf(NotFoundError)
+    await expect(getItem(series.id)).resolves.toEqual(left)
+  })
+
+  test('the app does not guess where the later ones are after a change of the weekdays', async () => {
+    const [created] = await run(saveItemMutation(client), {
+      category_id: await getHomeworkId(),
+      title: 'x',
+      start_date: '2026-12-28',
+      end_date: '2026-12-28',
+      all_day: true,
+      rrule: 'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+    })
+    const id = created?.id ?? ''
+    await complete(id, '2026-12-30', TIME)
+    const form = createSave(await getItem(id), '2026-12-28', 'all_future', {})
+    await save({ ...form, fields: { ...form.fields, rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE' } })
+    // The second one is on Tuesday now, and the one on Wednesday was on Friday.
+    await expect(getItem(id)).resolves.toMatchObject({
+      states: [{ occurrence_key: '2026-12-29' }],
+    })
+    expect(isUnknown(followReplacements({ id, key: '2026-12-30' }))).toBe(true)
+  })
+
+  test('every second week keeps its days together across Sunday, with their states', async () => {
+    const day = { all_day: true, start_date: '2026-12-28', end_date: '2026-12-28' }
+    const rrule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE'
+    const [created] = await run(saveItemMutation(client), {
+      category_id: await getHomeworkId(),
+      title: 'x',
+      ...day,
+      rrule,
+    })
+    const id = created?.id ?? ''
+    for (const key of ['2026-12-28', '2026-12-30', '2027-01-13']) await complete(id, key, TIME)
+    const list = async (itemId: string) => {
+      const item = await getItem(itemId)
+      return getOccurrencesByDate(item, item.states, '2026-12-01', '2027-02-07').map(
+        ({ key, completedAt }) => key + (completedAt === null ? '' : ' done'),
+      )
+    }
+    /** As a drag by some days does it. */
+    const move = async (itemId: string, key: string, days: number) => {
+      const item = await getItem(itemId)
+      const edited = getEditedItem(item, key)
+      const to = { ...edited, start_date: addDays(key, days), end_date: addDays(key, days) }
+      const form = createSave(item, key, 'all_future', {})
+      const rule = moveRepeatRule(edited, to, 'Asia/Bangkok')
+      return save({
+        ...form,
+        fields: { ...form.fields, start_date: to.start_date, end_date: to.end_date, rrule: rule },
+      })
+    }
+    const before = await list(id)
+    // From the second week on. What was before stays as it was.
+    const saved = await move(id, '2027-01-11', 4)
+    await expect(getItem(saved.id)).resolves.toMatchObject({
+      rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,SU;WKST=TH',
+    })
+    await expect(list(saved.id)).resolves.toEqual([
+      '2027-01-15',
+      '2027-01-17 done',
+      '2027-01-29',
+      '2027-01-31',
+    ])
+    await expect(list(id)).resolves.toEqual(before.slice(0, 2))
+    const back = await move(saved.id, '2027-01-15', -4)
+    await expect(getItem(back.id)).resolves.toMatchObject({ rrule })
+    await expect(list(back.id)).resolves.toEqual(before.slice(2))
+  })
+
+  test.each([
+    ['this_only', '2026-12-30', 'single'],
+    ['all_future', '2026-12-30', '2026-12-31'],
+    ['all_future', '2026-12-28', '2026-12-29'],
+  ] as const)('where %s from %s is after a lost answer', async (scope, key, newKey) => {
+    const series = await createSeries()
+    const { schedule } = readDraft(getEditedItem(series, key), {
+      now: new Date(),
+      timezone: 'Asia/Bangkok',
+      allDayAlertTime: '09:00',
+    })
+    const startDate = addDays(key, 1)
+    const change = { schedule: { ...schedule, startDate, endDate: startDate } }
+    const form = createSave(series, key, scope, change)
+    const tried = [form]
+    // Nothing has arrived.
+    await expect(locateOccurrence(client, { ...form, tried })).resolves.toMatchObject({
+      id: series.id,
+      key,
+      isOwn: true,
+    })
+    loseAnswers('edit_occurrence')
+    await expect(save(form)).rejects.toMatchObject({ code: '' })
+    const located = await locateOccurrence(client, { ...form, tried })
+    const id = key === '2026-12-28' ? series.id : form.newId
+    expect(located).toMatchObject({ id, key: newKey, isOwn: true, isAlone: scope === 'this_only' })
+
+    const changed = await getItem(id)
+    await run(saveItemMutation(client), {
+      id,
+      expected_rev: changed.rev,
+      expected_updated_at: changed.updated_at,
+      title: 'Theirs',
+    })
+    await expect(locateOccurrence(client, { ...form, tried })).resolves.toMatchObject({
+      id,
+      isOwn: false,
+    })
+  })
+
+  test('the time of a completion that comes back', async () => {
+    const series = await createSeries()
+    await run(setCompletedMutation(client), {
+      itemId: series.id,
+      key: '2026-12-30',
+      completed: false,
+    })
+    await complete(series.id, '2026-12-30', TIME)
+    await complete(series.id, '2026-12-29')
+    await expect(describeItem(series)).resolves.toEqual([
+      '2026-12-28',
+      '2026-12-29 done later',
+      '2026-12-30 done',
+      '2026-12-31 done',
+      '2027-01-01',
+      '2027-01-02',
+    ])
+  })
+})
 
 test('completing a task does not get in the way of saving or deleting it', async () => {
   const [created] = await run(saveItemMutation(client), {
@@ -345,6 +900,24 @@ test('completing a task does not hide that another device changed its alerts', a
   })
   await expect(saving).rejects.toBeInstanceOf(ConflictError)
   expect((await getItem(seen.id)).reminders).toMatchObject([{ minutes_before: 1440 }])
+})
+
+test('saving an item that another device has deleted says so', async () => {
+  const [created] = await run(saveItemMutation(client), {
+    category_id: await getHomeworkId(),
+    title: 'Before',
+  })
+  const item = await getItem(created?.id ?? '')
+  const { error } = await client.rpc('set_item_deleted', {
+    p_item_id: item.id,
+    p_deleted: true,
+    p_expected_rev: item.rev,
+  })
+  expect(error).toBeNull()
+  const fields = toFormFields(item, { title: 'After' })
+  await expect(
+    run(saveFormMutation(client), { item, fields, tried: [] }),
+  ).rejects.toBeInstanceOf(NotFoundError)
 })
 
 test('of two devices that save at the same time, one gets a conflict', async () => {
