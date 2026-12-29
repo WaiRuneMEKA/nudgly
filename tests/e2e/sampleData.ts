@@ -192,7 +192,18 @@ export function createSampleData(): Tables {
         is_cancelled: false,
       },
     ],
-    push_subscriptions: [],
+    // Without a device, every form with an alert would say that nobody gets it.
+    push_subscriptions: [
+      {
+        id: 'phone',
+        endpoint: 'https://push.example.com/phone',
+        p256dh: 'p',
+        auth: 'a',
+        device_name: 'iPhone',
+        created_at: '2026-12-20T05:00:00+00:00',
+        last_success_at: null,
+      },
+    ],
   }
 }
 

@@ -15,7 +15,7 @@ export interface PushFacts {
   isIos: boolean
   isInstalled: boolean
   permission: NotificationPermission
-  /** The user turned notifications off on this device. The browser keeps the permission. */
+  /** Notifications were turned off on this device, also by signing out. The browser keeps the permission. */
   wasTurnedOff: boolean
   /** The subscription in the browser. */
   subscription: 'none' | 'valid' | 'other-key'

@@ -4,6 +4,7 @@ import {
   createCategoryRow,
   createSampleData,
   type CategoryRow,
+  type DeviceRow,
   type ItemRow,
   type Tables,
 } from './sampleData.ts'
@@ -104,6 +105,15 @@ export async function mockSupabase(
     }
     if (pathname === '/auth/v1/logout') return reply(route, 204)
     if (pathname === '/rest/v1/push_subscriptions') {
+      if (request.method() === 'POST') {
+        const row = request.postDataJSON() as Pick<DeviceRow, 'endpoint'>
+        const others = (tables.push_subscriptions ?? []).filter(
+          ({ endpoint }) => endpoint !== row.endpoint,
+        )
+        const created = { created_at: getNextTime(), last_success_at: null, ...row, id: getNextId() }
+        tables.push_subscriptions = [...others, created as DeviceRow]
+        return reply(route, 201)
+      }
       if (request.method() !== 'DELETE') return reply(route, 200, tables.push_subscriptions ?? [])
       const filter = new URL(request.url()).searchParams.get('id')
       tables.push_subscriptions = tables.push_subscriptions?.filter(
@@ -116,6 +126,7 @@ export async function mockSupabase(
         ...createSampleData(),
         items: [],
         occurrence_states: [],
+        push_subscriptions: [],
       })
       return reply(route, 204)
     }

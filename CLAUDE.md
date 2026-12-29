@@ -65,6 +65,8 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   `useAppClient()`.
 - `src/features/notifications/`: this device and the others (`pushDevice.ts`, `DeviceList.tsx`), and
   `AlertOnReturn.tsx`, which guesses the tapped notification on iOS (rules in `shared/dueAlerts.ts`).
+  `useAlertNotice.ts` tells the item form that its alerts will not arrive (rules in `alertNotice.ts`). The form
+  gets the device from `usePushDevice()`.
 - `src/lib/`: browser helpers, including `appUpdater.ts` (service worker registration and updates)
 - `src/styles/tokens.css`: design tokens for light and dark, exposed to Tailwind in `index.css`
 - `src/app/backend.ts`: creates everything that talks to Supabase
@@ -225,6 +227,14 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - The service worker caches app files only. Never cache API responses.
 - Every push must show a notification, or iOS takes the permission away. Ask for permission only in a
   tap handler, with nothing awaited before it.
+- A form with alerts says when they will not arrive: everywhere when no device is registered, and otherwise
+  only on a phone or tablet that is not on, unless it was turned off there on purpose (`wasTurnedOff()`, which
+  signing out does not count as). A computer says nothing while another device is registered, and neither does
+  Safari on an iPhone, where that can be the installed app. Never claim that there is no device when the list
+  could not be read. Only alerts that are still to come count (`useAlertTimes.ts`).
+- After saving, wait for `waitForScreen()` before a form closes: the cache tells the screen a moment later, and
+  the calendar would show the old item in between.
+- The sample data of the e2e tests has a registered iPhone, or every form with an alert would show that notice.
 - Pushes are declarative (`web_push: 8030`), because iOS often does not tell the service worker about
   a tapped notification. The system opens `navigate` itself, so that URL must be absolute.
 - iOS does not say either when a tap brings an installed app back that is still open. `AlertOnReturn` then

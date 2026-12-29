@@ -2,8 +2,10 @@ import { useEffect } from 'react'
 import { useLayout } from '../../app/useLayout'
 import type { ItemWithDetails } from '../../data/items'
 import { useMacFiles } from '../calendar/mac/useMacFiles'
+import { useAlertNotice } from '../notifications/useAlertNotice'
 import { DiscardQuestion } from './DiscardQuestion'
 import { ItemSheet } from './ItemSheet'
+import { useAlertTimes } from './useAlertTimes'
 import { useScopeQuestion } from './useScopeQuestion'
 import { useItemForm, type ItemFormProps } from './useItemForm'
 import { WaitingItem } from './WaitingItem'
@@ -19,6 +21,8 @@ export function ItemForm({ latest, onChangedChange, ...props }: Props) {
   const form = useItemForm(props)
   // Above both layouts, so that it stays open too.
   const { askScope, question } = useScopeQuestion()
+  const { passed, comingCount } = useAlertTimes(form, latest)
+  const alertNotice = useAlertNotice(comingCount)
   const layout = useLayout()
   const { files } = useMacFiles(layout === 'mac')
   // A date that is still being typed is a change too.
@@ -34,9 +38,25 @@ export function ItemForm({ latest, onChangedChange, ...props }: Props) {
   )
   // A sheet starts again with another version, with all of its rows closed.
   if (layout === 'phone') {
-    content = <ItemSheet key={form.count} form={form} latest={latest} askScope={askScope} />
+    content = (
+      <ItemSheet
+        key={form.count}
+        form={form}
+        passedAlerts={passed}
+        alertNotice={alertNotice}
+        askScope={askScope}
+      />
+    )
   } else if (files) {
-    content = <files.ItemPopover form={form} latest={latest} askScope={askScope} />
+    content = (
+      <files.ItemPopover
+        form={form}
+        latest={latest}
+        passedAlerts={passed}
+        alertNotice={alertNotice}
+        askScope={askScope}
+      />
+    )
   }
   return (
     <>

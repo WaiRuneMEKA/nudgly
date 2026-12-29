@@ -13,14 +13,13 @@ import {
 } from '../../components/FormRows'
 import { PickerGroup } from '../../components/PickerGroup'
 import { SheetButton, SheetPage } from '../../components/SheetPage'
-import type { ItemWithDetails } from '../../data/items'
+import type { AlertNoticeState } from '../notifications/useAlertNotice'
 import { AlertRows } from './AlertRows'
 import { CalendarDot } from './CalendarDot'
 import { repeats } from './draft'
 import { PRIORITIES } from './priorities'
 import { RepeatRows } from './RepeatRows'
 import { FAILURES, type AskScope, type ItemFormState } from './useItemForm'
-import { usePassedAlerts } from './usePassedAlerts'
 
 function ErrorText({ children }: { children: ReactNode }) {
   return (
@@ -32,13 +31,15 @@ function ErrorText({ children }: { children: ReactNode }) {
 
 interface Props {
   form: ItemFormState
-  /** The newest version that this device knows, or undefined for a new item */
-  latest: ItemWithDetails | undefined
+  /** Says which alerts will not be sent, because their time has passed, or null. */
+  passedAlerts: string | null
+  /** Whether the alerts will reach the user */
+  alertNotice: AlertNoticeState
   askScope: AskScope
 }
 
 /** The form as a sheet, as on an iPhone. */
-export function ItemSheet({ form, latest, askScope }: Props) {
+export function ItemSheet({ form, passedAlerts, alertNotice, askScope }: Props) {
   const { item, context, message, control, register, handleSubmit, formState, guard, save } = form
   const { category, calendarOptions, schedule, alerts, original, isWrongEnd, setPriority } = form
   const { changeSchedule, changeCategory, changeAlerts } = form
@@ -46,7 +47,6 @@ export function ItemSheet({ form, latest, askScope }: Props) {
   const { timezone, now, allDayAlertTime } = context
   const { errors, isValid, isSubmitting, touchedFields } = formState
   const [categoryId, priority] = useWatch({ control, name: ['categoryId', 'priority'] })
-  const passedAlerts = usePassedAlerts(form, latest)
   const formId = useId()
   const [isLocked, setIsLocked] = useState(false)
   /** The button that gets the focus back after Cancel, as soon as it can be used again */
@@ -267,6 +267,7 @@ export function ItemSheet({ form, latest, askScope }: Props) {
               key={type}
               alerts={alerts}
               passed={passedAlerts}
+              notice={alertNotice}
               schedule={schedule}
               repeats={repeats(form)}
               timezone={timezone}

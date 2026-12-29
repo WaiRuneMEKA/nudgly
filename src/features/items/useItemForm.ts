@@ -32,6 +32,7 @@ import {
   followReplacements,
   hasOccurrence,
 } from '../../data/replacedOccurrences'
+import { waitForScreen } from '../../data/waitForScreen'
 import { useNotices } from '../../lib/notices'
 import { useDiscardGuard } from '../../lib/useDiscardGuard'
 import { getItemPath } from '../calendar/paths'
@@ -346,6 +347,9 @@ export function useItemForm(props: ItemFormProps) {
       })
       return false
     }
+    // The calendar shows the old item again as soon as the form is gone. Until then, everything counts as
+    // still being saved.
+    if (isChanged) await waitForScreen()
     // Nothing on the screen would show that these were added.
     if (!item && category?.is_visible === false) {
       notices.show({ text: `Added to “${category.name}”, which is hidden`, lastsMs: 8000 })

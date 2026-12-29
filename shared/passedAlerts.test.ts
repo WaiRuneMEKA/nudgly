@@ -1,7 +1,12 @@
 import { expect, test } from 'vitest'
 import { createAllDayAlert, createFixedAlert, createRelativeAlert } from './alertChoices.ts'
 import type { Reminder } from './alerts.ts'
-import { describePassedAlerts, getChangedAlerts, getPassedAlerts } from './passedAlerts.ts'
+import {
+  countComingAlerts,
+  describePassedAlerts,
+  getChangedAlerts,
+  getPassedAlerts,
+} from './passedAlerts.ts'
 import type { OccurrenceState, ScheduledItem } from './recurrence.ts'
 import { cancelled, completed, createAllDay, createItem } from './testItems.ts'
 
@@ -54,6 +59,21 @@ test('a series only when no occurrence is left', () => {
   }
   const leapDay = createAllDay('2096-02-29', { rrule: 'FREQ=YEARLY' })
   expect(hasPassed(leapDay, createAllDayAlert(0, '09:00'), '2097-01-01T00:00:00Z')).toBe(false)
+})
+
+test('counts what is still to come', () => {
+  const count = (item: ScheduledItem, states: OccurrenceState[] = []) =>
+    countComingAlerts(
+      item,
+      states,
+      [createRelativeAlert(10), createRelativeAlert(1440)],
+      new Date(NOW),
+    )
+  expect(count(createItem({ start_at: '2026-12-25T05:00:00Z' }))).toBe(2)
+  expect(count(createItem({ start_at: '2026-12-23T06:00:00Z' }))).toBe(1)
+  expect(count(createItem({ start_at: '2026-12-22T05:00:00Z' }))).toBe(0)
+  expect(count(createItem({ start_at: '2026-12-22T05:00:00Z', rrule: 'FREQ=DAILY' }))).toBe(2)
+  expect(count(createItem({ start_at: '2026-12-25T05:00:00Z' }), [completed('single')])).toBe(0)
 })
 
 test('only an alert that comes at another time than before has changed', () => {

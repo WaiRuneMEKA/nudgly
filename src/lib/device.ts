@@ -13,3 +13,11 @@ export function isInstalled() {
     ('standalone' in navigator && navigator.standalone === true)
   )
 }
+
+export type DeviceKind = 'ios' | 'android' | 'desktop'
+
+/** An Android tablet that asks for desktop pages cannot be told apart from a computer. */
+export function getDeviceKind(): DeviceKind {
+  if (isIos()) return 'ios'
+  return navigator.userAgent.includes('Android') ? 'android' : 'desktop'
+}

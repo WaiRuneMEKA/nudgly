@@ -1,6 +1,5 @@
 import {
   mutationOptions,
-  notifyManager,
   useMutation,
   useMutationState,
   useQueryClient,
@@ -26,6 +25,7 @@ import {
 import { MOVE_KEY } from './pendingSaves'
 import { followReplacements } from './replacedOccurrences'
 import { getAllDayAlertTime, type Settings } from './settings'
+import { waitForScreen } from './waitForScreen'
 
 /** One after the other, so that the next one starts from what the last one saved. */
 const MOVE_SCOPE = { id: 'move-item' }
@@ -279,15 +279,6 @@ export function useMoveItem(client: AppClient, settings: Settings | null | undef
     await waitForScreen()
   }
 }
-
-/**
- * The queries and mutations tell about their changes in timers, which come after their promises. This is one
- * more of them, so it is the last.
- */
-const waitForScreen = () =>
-  new Promise<void>((resolve) => {
-    notifyManager.schedule(resolve)
-  })
 
 /** The same for one occurrence of a series. For all future, its rule moves too. */
 export function useMoveOccurrence(client: AppClient, settings: Settings | null | undefined) {

@@ -40,6 +40,10 @@ export function getPassedAlerts(
   })
 }
 
+/** How many of these alerts will still be sent for an item that is saved now. */
+export const countComingAlerts = (...args: Parameters<typeof getPassedAlerts>): number =>
+  args[2].length - getPassedAlerts(...args).length
+
 function getFirstTime(item: ScheduledItem, reminder: Reminder): number | undefined {
   const first = getUndatedOccurrence(item, []) ?? getFirstOccurrence(item, [])
   return first && getFireTime(reminder, first, item)?.getTime()

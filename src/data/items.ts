@@ -1,6 +1,5 @@
 import {
   mutationOptions,
-  notifyManager,
   queryOptions,
   useMutationState,
   useQuery,
@@ -23,6 +22,7 @@ import {
   type OccurrenceAddress,
 } from './replacedOccurrences'
 import { PAGE_SIZE, readAll, send } from './request'
+import { waitForScreen } from './waitForScreen'
 
 type Row = Database['public']['Tables']['items']['Row']
 
@@ -163,10 +163,7 @@ export function itemsQuery(client: AppClient) {
  */
 export async function reloadItems(client: AppClient, queryClient: QueryClient): Promise<void> {
   await queryClient.query(itemsQuery(client))
-  // Components hear about it in a task of its own, which is before this one.
-  await new Promise<void>((resolve) => {
-    notifyManager.schedule(resolve)
-  })
+  await waitForScreen()
 }
 
 /** The item as it is now, also in the trash, or undefined when it is gone for good. */

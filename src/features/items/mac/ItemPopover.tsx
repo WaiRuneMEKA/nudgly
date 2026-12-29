@@ -15,14 +15,16 @@ import { hasSameFields, isOlder, type ItemWithDetails } from '../../../data/item
 import { hasOccurrence, type OccurrenceAddress } from '../../../data/replacedOccurrences'
 import { useDeleteItem, useDeleteOccurrence } from '../../../data/useDeleteItem'
 import { NO_PLACE, useItemPanel, type OpenItem } from '../../calendar/mac/openItem'
+import type { AlertNoticeState } from '../../notifications/useAlertNotice'
 import { getAlertRows } from '../alertFields'
+import { AlertNoticeResult, AlertNoticeText } from '../AlertNotice'
 import { DiscardQuestion } from '../DiscardQuestion'
 import { getDefaultTitle, repeats, type ItemDraft } from '../draft'
 import { findOccurrence, isDated } from '../occurrence'
+import { pressEnable } from '../pressEnable'
 import { createPreview, toAlone, toSeries } from '../preview'
 import { PRIORITIES } from '../priorities'
 import { FAILURES, type AskScope, type ItemFormState } from '../useItemForm'
-import { usePassedAlerts } from '../usePassedAlerts'
 import { useScopeQuestion } from '../useScopeQuestion'
 import { CircleButton } from './CircleButton'
 import { Checkbox, DateSummary, FIELD_TEXT, Group, Input, Row, Select } from './fields'
@@ -197,8 +199,7 @@ function ScheduleFields({ form }: { form: ItemFormState }) {
   )
 }
 
-function AlertFields({ form, latest }: Pick<Props, 'form' | 'latest'>) {
-  const passed = usePassedAlerts(form, latest)
+function AlertFields({ form, passed }: { form: ItemFormState; passed: string | null }) {
   const { alerts, schedule, changeAlerts, setOpenText, context } = form
   const { timezone, now, allDayAlertTime } = context
   const rows = getAlertRows({
@@ -248,6 +249,42 @@ function AlertFields({ form, latest }: Pick<Props, 'form' | 'latest'>) {
       <p role="status" className="pr-1 pl-21 text-label-2 not-empty:py-1">
         {passed}
       </p>
+    </>
+  )
+}
+
+/** Says that the alerts will not arrive, below them or below the line with the date. */
+function AlertNotice({
+  notice,
+  isShown,
+  isIndented,
+}: {
+  notice: AlertNoticeState
+  isShown: boolean
+  isIndented: boolean
+}) {
+  const place = isIndented ? 'pr-1 pl-21' : ''
+  return (
+    <>
+      <AlertNoticeText
+        text={isShown ? notice.text : null}
+        className={`text-label-2 not-empty:pb-2 ${place}`}
+      />
+      {isShown && notice.canEnable && (
+        <div className={`pb-2 ${place}`}>
+          <button
+            type="button"
+            disabled={notice.isBusy}
+            onClick={(event) => {
+              pressEnable(notice, event)
+            }}
+            className="h-[22px] rounded-[5px] bg-control px-2 font-medium disabled:text-label-3"
+          >
+            Enable Notifications
+          </button>
+        </div>
+      )}
+      <AlertNoticeResult notice={notice} className={`text-label-2 not-empty:pb-2 ${place}`} />
     </>
   )
 }
@@ -355,11 +392,15 @@ interface Props {
   form: ItemFormState
   /** The newest version that this device knows, or undefined for a new item */
   latest: ItemWithDetails | undefined
+  /** Says which alerts will not be sent, because their time has passed, or null. */
+  passedAlerts: string | null
+  /** Whether the alerts will reach the user */
+  alertNotice: AlertNoticeState
   askScope: AskScope
 }
 
 /** An item to look at and to change, beside its place in the calendar. It saves itself when it is left. */
-export function ItemPopover({ form, latest, askScope }: Props) {
+export function ItemPopover({ form, latest, passedAlerts, alertNotice, askScope }: Props) {
   const { item, id, occurrenceKey, initial, context, control, register, guard, category, original } = form
   const { schedule, calendarOptions, changeCategory, setPriority, openTexts } = form
   const { leave, isSaving } = form
@@ -599,7 +640,7 @@ export function ItemPopover({ form, latest, askScope }: Props) {
               <div ref={revealedFields} className="py-1.5">
                 <ScheduleFields form={form} />
                 <RepeatFields form={form} />
-                <AlertFields form={form} latest={latest} />
+                <AlertFields form={form} passed={passedAlerts} />
               </div>
             ) : (
               <DateSummary
@@ -611,6 +652,12 @@ export function ItemPopover({ form, latest, askScope }: Props) {
                 }}
               />
             )}
+            {/* A new item can have alerts that nobody has looked at. */}
+            <AlertNotice
+              notice={alertNotice}
+              isShown={isExpanded || isNew}
+              isIndented={isExpanded}
+            />
           </Group>
 
           {(isTask || isExpanded || hasExtras) && (

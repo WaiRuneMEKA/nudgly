@@ -194,6 +194,23 @@ test.describe('back in the installed app of an iPhone', () => {
     await expect(offer(page)).toHaveCount(0)
   })
 
+  test('a page that is drawn while the app is hidden was not seen', async ({ page }) => {
+    await open(page, DAY, ({ reminders }) => {
+      reminders.push({ id: 'r9', item_id: ESSAY, ...createRelativeAlert(318) })
+    })
+    await setVisible(page, 'hidden')
+    await page.clock.setFixedTime(new Date(AFTER_BAND))
+    await page.getByRole('link', { name: /Band practice/ }).evaluate((link: HTMLElement) => {
+      link.click()
+    })
+    await expect(title(page, 'Band practice')).toBeVisible()
+    await setVisible(page, 'visible')
+    // Neither its own alert nor the one before it
+    await settle(page)
+    await expect(page).toHaveURL(`/items/${BAND}`)
+    await expect(offer(page)).toHaveCount(0)
+  })
+
   test('a form keeps its text, and the item is offered after it', async ({ page }) => {
     await open(page)
     await page.getByRole('link', { name: 'Add', exact: true }).click()

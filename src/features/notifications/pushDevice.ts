@@ -28,8 +28,13 @@ export interface PushDevice {
   getState: () => Promise<PushState>
   /** Must be called directly in a tap handler, because it asks for permission. Never rejects. */
   enable: () => Promise<EnableResult>
-  /** Deletes the row of this device, then unsubscribes. Never rejects, and also works offline. */
-  turnOff: () => Promise<void>
+  /**
+   * Deletes the row of this device, then unsubscribes. Never rejects, and also works offline. Signing out
+   * does it too, and does not count as a choice of the user.
+   */
+  turnOff: (reason?: 'sign-out') => Promise<void>
+  /** Whether the user turned notifications off on this device on purpose. */
+  wasTurnedOff: () => boolean
   /** Sends a notification to all devices of the user. Returns null when that is not possible. */
   sendTest: () => Promise<TestResult | null>
   /** All devices of the user, the oldest first, or null when they cannot be read. Never rejects. */
@@ -46,8 +51,10 @@ export interface PushDevice {
   getShownTags: () => Promise<string[]>
 }
 
-/** Set while notifications are turned off on purpose, because the browser keeps the permission. */
+/** Set while notifications are turned off, because the browser keeps the permission. */
 const TURNED_OFF_KEY = 'nudgly-push-turned-off'
+const ON_PURPOSE = '1'
+const BY_SIGNING_OUT = 'sign-out'
 const TIMEOUT_MS = 5000
 /** Whoever returns to the app does not wait longer for an answer. */
 const SHORT_TIMEOUT_MS = 1000
@@ -57,7 +64,8 @@ function toKeyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
 }
 
-const wasTurnedOff = () => localStorage.getItem(TURNED_OFF_KEY) !== null
+const isTurnedOff = () => localStorage.getItem(TURNED_OFF_KEY) !== null
+const wasTurnedOff = () => localStorage.getItem(TURNED_OFF_KEY) === ON_PURPOSE
 
 function getDeviceName() {
   const names = ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux']
@@ -77,6 +85,8 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
   const applicationServerKey = toKeyBytes(vapidPublicKey)
   /** Whether this device had a row when the server was asked last. Until then, nothing speaks against it. */
   let hasRow = true
+  /** Whether the last try to enable has failed. Then a missing answer does not mean that all is well. */
+  let hasFailed = false
 
   async function getSubscription() {
     if (!('serviceWorker' in navigator)) return null
@@ -179,18 +189,20 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
         'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
       const permission = isSupported ? Notification.permission : 'default'
       const subscription =
-        permission === 'granted' && !wasTurnedOff()
+        permission === 'granted' && !isTurnedOff()
           ? await getSubscription().catch(() => null)
           : null
       const isValid = subscription !== null && hasCurrentKey(subscription)
+      const saved = isValid ? await isSaved(subscription) : 'no'
+      if (saved === 'yes') hasFailed = false
       return getPushState({
         isSupported,
         isIos: isIos(),
         isInstalled: isInstalled(),
         permission,
-        wasTurnedOff: wasTurnedOff(),
+        wasTurnedOff: isTurnedOff(),
         subscription: subscription ? (isValid ? 'valid' : 'other-key') : 'none',
-        saved: isValid ? await isSaved(subscription) : 'no',
+        saved: saved === 'unknown' && hasFailed ? 'no' : saved,
       })
     },
 
@@ -201,14 +213,18 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
         if (permission !== 'granted') return 'not-allowed'
         localStorage.removeItem(TURNED_OFF_KEY)
         await subscribe()
+        hasFailed = false
         return 'enabled'
       } catch {
+        hasFailed = true
         return 'failed'
       }
     },
 
-    async turnOff() {
-      localStorage.setItem(TURNED_OFF_KEY, '1')
+    async turnOff(reason) {
+      // Whoever turned them off before signing out still did it on purpose.
+      const isOnPurpose = reason !== 'sign-out' || wasTurnedOff()
+      localStorage.setItem(TURNED_OFF_KEY, isOnPurpose ? ON_PURPOSE : BY_SIGNING_OUT)
       try {
         const subscription = await getSubscription()
         if (subscription) await removeSubscription(subscription)
@@ -216,6 +232,8 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
         // The browser refused. There is nothing left to try.
       }
     },
+
+    wasTurnedOff,
 
     async sendTest() {
       try {
@@ -271,7 +289,7 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
     async hidesTaps() {
       try {
         if (!isIos() || !isInstalled() || !('Notification' in window)) return false
-        if (Notification.permission !== 'granted' || wasTurnedOff()) return false
+        if (Notification.permission !== 'granted' || isTurnedOff()) return false
         const subscription = await withTimeout(getSubscription(), SHORT_TIMEOUT_MS)
         if (!subscription) return false
         await withTimeout(findRow(subscription), SHORT_TIMEOUT_MS).catch(() => undefined)

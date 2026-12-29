@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react'
-import type { ReactNode, Ref } from 'react'
+import type { MouseEvent, ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 
 interface GroupProps {
@@ -48,7 +48,7 @@ export function LinkRow(props: { to: string; state?: unknown; children: ReactNod
 interface ButtonRowProps {
   type?: 'button' | 'submit'
   disabled?: boolean
-  onClick?: () => void
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   children: ReactNode
 }
 

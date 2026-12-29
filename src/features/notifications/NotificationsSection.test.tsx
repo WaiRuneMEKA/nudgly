@@ -18,6 +18,7 @@ function fakePush(initial: PushState) {
       state.current = { kind: 'off' }
       return Promise.resolve()
     }),
+    wasTurnedOff: vi.fn(() => false),
     sendTest: vi.fn(() => Promise.resolve<TestResult | null>(null)),
     listDevices: vi.fn(() => Promise.resolve<RegisteredDevice[] | null>([])),
     removeDevice: vi.fn(() => Promise.resolve(true)),
@@ -33,7 +34,7 @@ const buttons = () => screen.queryAllByRole('button').map((button) => button.tex
 test.each<[PushState, RegExp, string[]]>([
   [{ kind: 'unsupported' }, /does not support notifications/, []],
   [{ kind: 'needs-install' }, /Add to Home Screen/, []],
-  [{ kind: 'blocked' }, /Allow Notifications/, []],
+  [{ kind: 'blocked' }, /blocked for Nudgly/, []],
   [{ kind: 'off' }, /Enable Notifications/, ['Enable Notifications']],
   [{ kind: 'broken', reason: 'no-subscription' }, /no longer registered/, ['Turn On Again']],
   [{ kind: 'broken', reason: 'not-saved' }, /missing from your account/, ['Turn On Again']],
@@ -107,6 +108,20 @@ test('explains when permission was not given', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Enable Notifications' }))
   expect(status()).toBe('Notifications were not allowed.')
   expect(screen.getByText(/are blocked/)).toBeTruthy()
+})
+
+test.each<[string, string, RegExp, RegExp]>([
+  ['an iPhone', 'iPhone', /Allow Notifications/, /Chrome|browser/],
+  ['Android', 'Linux; Android 10; K', /App info.*beside the address.*Chrome itself/, /iPhone|Home Screen/],
+  ['a computer', 'X11; Linux x86_64', /website settings of your browser/, /iPhone|Android|Home Screen/],
+])('says how to allow them on %s', async (_name, userAgent, own, others) => {
+  vi.stubGlobal('navigator', { userAgent, maxTouchPoints: 0 })
+  const { push } = fakePush({ kind: 'blocked' })
+  render(<NotificationsSection push={push} />)
+  await screen.findByText(/are blocked/)
+  const section = document.querySelector('section')?.textContent
+  expect(section).toMatch(own)
+  expect(section).not.toMatch(others)
 })
 
 test('looks again when the app returns to the foreground', async () => {

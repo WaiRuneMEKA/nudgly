@@ -6,6 +6,6 @@ import type { Session } from './session'
  * steps before the last one never reject and are limited in time, so signing out always works.
  */
 export async function signOut(push: PushDevice, session: Session): Promise<void> {
-  await push.turnOff()
+  await push.turnOff('sign-out')
   await session.end()
 }

@@ -4,6 +4,7 @@ import { UpdateBar } from '../components/UpdateBar'
 import { CalendarDataProvider } from '../data/CalendarDataProvider'
 import { LoginPage } from '../features/auth/LoginPage'
 import { AlertOnReturn } from '../features/notifications/AlertOnReturn'
+import { PushDeviceContext } from '../features/notifications/pushContext'
 import type { AppUpdater } from '../lib/appUpdater'
 import type { NotificationClicks } from '../lib/notificationClicks'
 import { UpdaterContext } from '../lib/updaterContext'
@@ -43,7 +44,9 @@ function Pages({
   if (!isSignedIn) return <LoginPage session={session} />
   return (
     <CalendarDataProvider client={client} queryClient={queryClient}>
-      <LayerStack routes={routes} />
+      <PushDeviceContext value={push}>
+        <LayerStack routes={routes} />
+      </PushDeviceContext>
       <AlertOnReturn push={push} notificationClicks={notificationClicks} />
     </CalendarDataProvider>
   )

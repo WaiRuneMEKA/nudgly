@@ -160,6 +160,33 @@ test('turning off deletes the row before unsubscribing, and is remembered', asyn
   expect(await push.getState()).toEqual({ kind: 'on', isVerified: true })
 })
 
+test('a try whose saving failed does not count as on without an answer', async () => {
+  const { push, state } = setup()
+  state.dbError = true
+  expect(await push.enable()).toBe('failed')
+  expect(await push.getState()).toEqual({ kind: 'broken', reason: 'not-saved' })
+  state.dbError = false
+  expect(await push.enable()).toBe('enabled')
+  state.dbError = true
+  expect(await push.getState()).toEqual({ kind: 'on', isVerified: false })
+})
+
+test('signing out turns them off too, but not on purpose', async () => {
+  const { push } = setup()
+  await push.enable()
+  expect(push.wasTurnedOff()).toBe(false)
+  await push.turnOff('sign-out')
+  expect(await push.getState()).toEqual({ kind: 'off' })
+  expect(push.wasTurnedOff()).toBe(false)
+
+  await push.turnOff()
+  expect(push.wasTurnedOff()).toBe(true)
+  await push.turnOff('sign-out')
+  expect(push.wasTurnedOff()).toBe(true)
+  await push.enable()
+  expect(push.wasTurnedOff()).toBe(false)
+})
+
 test('turning off works offline', async () => {
   const { push, steps, state } = setup()
   await push.enable()

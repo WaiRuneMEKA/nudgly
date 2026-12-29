@@ -14,11 +14,14 @@ import { TimeWheel } from './TimeWheel'
 export function FormGroup({
   footer,
   status,
+  result,
   children,
 }: {
   footer?: ReactNode
   /** A text below the rows that comes and goes, or null for a group that has none now */
   status?: string | null
+  /** Below the status, for texts that are regions of their own */
+  result?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -31,6 +34,7 @@ export function FormGroup({
           {status}
         </div>
       )}
+      {result}
     </div>
   )
 }

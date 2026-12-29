@@ -185,6 +185,8 @@ export function AlertOnReturn({ push, notificationClicks }: Props) {
     const shown = getOpenItem(location, allItems)
     if (!shown) return
     const remember = () => {
+      // Drawn while the app is hidden, nobody has seen it yet. The return would take an earlier alert then.
+      if (document.visibilityState === 'hidden') return
       for (const { key, tag } of getDueAlerts([shown.item], new Date(0), new Date())) {
         if (key === shown.key) openedTags.add(tag)
       }

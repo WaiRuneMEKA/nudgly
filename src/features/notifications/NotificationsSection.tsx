@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ButtonRow, Group, TextRow } from '../../components/GroupedList'
+import { getDeviceKind } from '../../lib/device'
 import { DeviceList } from './DeviceList'
+import { ENABLE_MESSAGES } from './enableMessages'
 import type { PushDevice, RegisteredDevice, TestResult } from './pushDevice'
 import type { PushState } from './pushState'
 
@@ -10,8 +12,23 @@ const BROKEN_REASONS = {
   'key-changed': 'This device was registered with an old key.',
 } as const
 
-const LIMITS =
-  'Notifications need an internet connection and can arrive late. They do not sound through Silent mode or Focus like an alarm does. iPhone needs iOS 16.4 or later. After removing Nudgly from the Home Screen, turn them on again.'
+const ARRIVAL = 'Notifications need an internet connection and can arrive late.'
+const LIMITS = {
+  ios: `${ARRIVAL} They do not sound through Silent mode or Focus like an alarm does. iPhone needs iOS 16.4 or later. After removing Nudgly from the Home Screen, turn them on again.`,
+  android: `${ARRIVAL} They do not sound through Silent mode or Do Not Disturb like an alarm does.`,
+  desktop: `${ARRIVAL} They do not sound through Focus or Do Not Disturb like an alarm does.`,
+} as const
+
+/** Where the device in use lets the user allow them again */
+const UNBLOCK_STEPS = {
+  ios: ['Open Settings → Notifications → Nudgly and turn on Allow Notifications.'],
+  android: [
+    'In the installed app, hold its icon and tap App info → Notifications.',
+    'In Chrome, tap the icon beside the address, then Permissions → Notifications.',
+    'Chrome itself must be allowed too, in Android Settings → Apps → Chrome → Notifications.',
+  ],
+  desktop: ['Allow them in the website settings of your browser.'],
+} as const
 
 function describeTest(result: TestResult | null): string {
   if (!result) return 'The test could not be sent. Check your connection and try again.'
@@ -32,6 +49,7 @@ function Explanation({ children }: { children: ReactNode }) {
 }
 
 export function NotificationsSection({ push }: { push: PushDevice }) {
+  const device = getDeviceKind()
   const [state, setState] = useState<PushState | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -78,13 +96,7 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
   const enable = () => {
     // Must stay the first call: iOS only asks for permission directly in a tap.
     const enabling = push.enable()
-    void finish(
-      enabling.then((result) => {
-        if (result === 'enabled') return 'Notifications are on.'
-        if (result === 'not-allowed') return 'Notifications were not allowed.'
-        return 'Notifications could not be turned on. Check your connection and try again.'
-      }),
-    )
+    void finish(enabling.then((result) => ENABLE_MESSAGES[result]))
   }
 
   return (
@@ -97,7 +109,7 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
             <p role="status" className="text-[15px] text-label not-empty:pb-2">
               {message}
             </p>
-            <p>{LIMITS}</p>
+            <p>{LIMITS[device]}</p>
           </>
         }
       >
@@ -123,8 +135,9 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
         {state?.kind === 'blocked' && (
           <Explanation>
             <p>Notifications are blocked for Nudgly.</p>
-            <p>On iPhone, open Settings → Notifications → Nudgly and turn on Allow Notifications.</p>
-            <p>On Mac, allow them in the website settings of your browser.</p>
+            {UNBLOCK_STEPS[device].map((step) => (
+              <p key={step}>{step}</p>
+            ))}
           </Explanation>
         )}
 
