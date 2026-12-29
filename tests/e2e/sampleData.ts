@@ -52,12 +52,24 @@ export interface StateRow {
   is_cancelled: boolean
 }
 
+export interface DeviceRow {
+  id: string
+  endpoint: string
+  p256dh: string
+  auth: string
+  device_name: string
+  created_at: string
+  last_success_at: string | null
+}
+
 export interface Tables {
   user_settings: object[]
   categories: CategoryRow[]
   items: ItemRow[]
   reminders: { id: string; item_id: string }[]
   occurrence_states: StateRow[]
+  /** The comparison with the database has none. */
+  push_subscriptions?: DeviceRow[]
 }
 
 const createId = (group: number, number: number) =>
@@ -180,6 +192,7 @@ export function createSampleData(): Tables {
         is_cancelled: false,
       },
     ],
+    push_subscriptions: [],
   }
 }
 
@@ -191,5 +204,6 @@ export function createEmptyData(): Tables {
     items: [],
     reminders: [],
     occurrence_states: [],
+    push_subscriptions: [],
   }
 }

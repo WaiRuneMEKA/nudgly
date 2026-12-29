@@ -14,6 +14,7 @@ test('passes on the path of a tapped notification', () => {
   const unsubscribe = clicks.subscribe(listener)
   send({ type: 'OPEN_PATH', path: '/tasks' })
   expect(listener).toHaveBeenCalledExactlyOnceWith('/tasks')
+  expect(clicks.count()).toBe(1)
 
   unsubscribe()
   send({ type: 'OPEN_PATH', path: '/' })
@@ -44,4 +45,5 @@ test('ignores other messages and other sites', () => {
     send(data)
   }
   expect(listener).not.toHaveBeenCalled()
+  expect(clicks.count()).toBe(0)
 })

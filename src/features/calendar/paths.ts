@@ -32,9 +32,7 @@ export function readPathDay(path: string | undefined, today: LocalDate): LocalDa
 }
 const toDate = (text: string): LocalDate | null => (isCalendarDate(text) ? text : null)
 
-/** The details of an item, or of one occurrence of a series. */
-export const getItemPath = (id: string, key = SINGLE_KEY) =>
-  key === SINGLE_KEY ? `/items/${id}` : `/items/${id}?occurrence=${key}`
+export { getItemPath } from '../../../shared/itemPath'
 /** The form for an item, or for one occurrence of a series. */
 export const getEditPath = (id: string, key = SINGLE_KEY) =>
   key === SINGLE_KEY ? `/items/${id}/edit` : `/items/${id}/edit?occurrence=${key}`

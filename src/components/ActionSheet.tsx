@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useLayout } from '../app/useLayout'
 import { FADE, prefersReducedMotion, startScene } from '../lib/motion'
+import { useUnfinished } from '../lib/unfinished'
 
 /** On a phone, a sheet at the bottom of the screen as on iOS. On a Mac, a small panel in the middle. */
 const LOOKS = {
@@ -44,6 +45,7 @@ export function ActionSheet({
   onCancel,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
+  useUnfinished(true)
   const layout = useLayout()
   const look = LOOKS[layout]
   const latestLayout = useRef(layout)

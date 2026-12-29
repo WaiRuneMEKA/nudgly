@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router'
 import { UpdateBar } from '../components/UpdateBar'
 import { CalendarDataProvider } from '../data/CalendarDataProvider'
 import { LoginPage } from '../features/auth/LoginPage'
+import { AlertOnReturn } from '../features/notifications/AlertOnReturn'
 import type { AppUpdater } from '../lib/appUpdater'
 import type { NotificationClicks } from '../lib/notificationClicks'
 import { UpdaterContext } from '../lib/updaterContext'
 import type { Backend } from './backend'
 import { ConfigurationPage } from './ConfigurationPage'
+import { getTapOptions } from './layers'
 import { LayerStack } from './LayerStack'
 import { preloadPages } from './lazyPages'
 import { createRoutes } from './routes'
@@ -20,8 +22,14 @@ export interface AppProps {
 }
 
 /** The address does not change for the login page, so the wanted page opens after logging in. */
-function Pages({ backend }: { backend: Backend }) {
-  const { session, client, queryClient } = backend
+function Pages({
+  backend,
+  notificationClicks,
+}: {
+  backend: Backend
+  notificationClicks: NotificationClicks | undefined
+}) {
+  const { session, client, queryClient, push } = backend
   const routes = useMemo(() => createRoutes(backend), [backend])
   const isSignedIn = useSyncExternalStore(session.subscribe, session.isSignedIn)
   useEffect(() => {
@@ -36,6 +44,7 @@ function Pages({ backend }: { backend: Backend }) {
   return (
     <CalendarDataProvider client={client} queryClient={queryClient}>
       <LayerStack routes={routes} />
+      <AlertOnReturn push={push} notificationClicks={notificationClicks} />
     </CalendarDataProvider>
   )
 }
@@ -44,7 +53,11 @@ function Pages({ backend }: { backend: Backend }) {
 export function App({ backend, updater, notificationClicks }: AppProps) {
   const navigate = useNavigate()
   useEffect(
-    () => notificationClicks?.subscribe((path) => void navigate(path)),
+    () =>
+      notificationClicks?.subscribe((path) => {
+        const options = getTapOptions(path)
+        if (options) void navigate(path, options)
+      }),
     [notificationClicks, navigate],
   )
 
@@ -56,7 +69,7 @@ export function App({ backend, updater, notificationClicks }: AppProps) {
           <ConfigurationPage problems={backend.problems} />
         ) : (
           <UpdaterContext value={updater}>
-            <Pages backend={backend} />
+            <Pages backend={backend} notificationClicks={notificationClicks} />
           </UpdaterContext>
         )}
       </div>

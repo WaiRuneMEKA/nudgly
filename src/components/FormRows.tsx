@@ -11,11 +11,26 @@ import { Reveal } from './Reveal'
 import { TimeWheel } from './TimeWheel'
 
 /** Rows of a form with more space around them than the rows of Settings. */
-export function FormGroup({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
+export function FormGroup({
+  footer,
+  status,
+  children,
+}: {
+  footer?: ReactNode
+  /** A text below the rows that comes and goes, or null for a group that has none now */
+  status?: string | null
+  children: ReactNode
+}) {
   return (
     <div className="mb-[35px]">
       <div className="row-lines overflow-hidden rounded-[10px] bg-bg-row">{children}</div>
       {footer && <div className="px-4 pt-1.5 text-[13px] text-label-2">{footer}</div>}
+      {/* Always mounted, because screen readers only announce changes of known regions. */}
+      {status !== undefined && (
+        <div role="status" className="px-4 text-[13px] text-label-2 not-empty:pt-1.5">
+          {status}
+        </div>
+      )}
     </div>
   )
 }

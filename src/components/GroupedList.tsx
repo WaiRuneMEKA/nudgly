@@ -1,18 +1,28 @@
 import { ChevronRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 
 interface GroupProps {
   title?: string
+  /** For a title that gets the focus when what had it is gone */
+  titleRef?: Ref<HTMLHeadingElement>
   footer?: ReactNode
   children: ReactNode
 }
 
 /** A group of rows on --bg-grouped, like in the iOS Settings app. */
-export function Group({ title, footer, children }: GroupProps) {
+export function Group({ title, titleRef, footer, children }: GroupProps) {
   return (
     <section className="mb-7">
-      {title && <h2 className="px-4 pb-1.5 text-[13px] text-label-2 uppercase">{title}</h2>}
+      {title && (
+        <h2
+          ref={titleRef}
+          tabIndex={titleRef ? -1 : undefined}
+          className="px-4 pb-1.5 text-[13px] text-label-2 uppercase outline-none"
+        >
+          {title}
+        </h2>
+      )}
       <div className="overflow-hidden rounded-[10px] bg-bg-row row-lines">{children}</div>
       {footer && <div className="px-4 pt-1.5 text-[13px] text-label-2">{footer}</div>}
     </section>

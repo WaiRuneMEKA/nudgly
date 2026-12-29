@@ -1,3 +1,4 @@
+import { isInstalled, isIos } from '../../lib/device'
 import type { AppClient } from '../../lib/supabase'
 import { withTimeout } from '../../lib/withTimeout'
 import { getPushState, type PushState } from './pushState'
@@ -11,6 +12,16 @@ export interface TestResult {
   failures: Record<string, number>
 }
 
+/** A device of the user that gets notifications. Its endpoint stays in this file. */
+export interface RegisteredDevice {
+  id: string
+  /** Such as "iPhone", or empty */
+  name: string
+  createdAt: string
+  lastSuccessAt: string | null
+  isThisDevice: boolean
+}
+
 /** Push notifications of this device. */
 export interface PushDevice {
   /** Never rejects and never asks for permission. */
@@ -21,31 +32,32 @@ export interface PushDevice {
   turnOff: () => Promise<void>
   /** Sends a notification to all devices of the user. Returns null when that is not possible. */
   sendTest: () => Promise<TestResult | null>
+  /** All devices of the user, the oldest first, or null when they cannot be read. Never rejects. */
+  listDevices: () => Promise<RegisteredDevice[] | null>
+  /** Returns whether the device is gone. Never rejects. */
+  removeDevice: (id: string) => Promise<boolean>
+  /**
+   * Whether a tap on a notification can bring the app back without telling it, which happens to an app
+   * that is installed on iOS (WebKit bug 268797). A device that was removed from another one gets no
+   * notifications. Asks the server about that, but does not wait long for it. Never rejects.
+   */
+  hidesTaps: () => Promise<boolean>
+  /** The tags of the notifications that are still on the screen. Empty when unknown. Never rejects. */
+  getShownTags: () => Promise<string[]>
 }
 
 /** Set while notifications are turned off on purpose, because the browser keeps the permission. */
 const TURNED_OFF_KEY = 'nudgly-push-turned-off'
 const TIMEOUT_MS = 5000
+/** Whoever returns to the app does not wait longer for an answer. */
+const SHORT_TIMEOUT_MS = 1000
 
 function toKeyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
   const base64 = base64Url.replaceAll('-', '+').replaceAll('_', '/')
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
 }
 
-function isIos() {
-  // An iPad says it is a Mac, but no Mac has a touch screen.
-  return (
-    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1)
-  )
-}
-
-function isInstalled() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    ('standalone' in navigator && navigator.standalone === true)
-  )
-}
+const wasTurnedOff = () => localStorage.getItem(TURNED_OFF_KEY) !== null
 
 function getDeviceName() {
   const names = ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux']
@@ -63,6 +75,8 @@ function readFailures(value: unknown): Record<string, number> {
 
 export function createPushDevice(client: AppClient, vapidPublicKey: string): PushDevice {
   const applicationServerKey = toKeyBytes(vapidPublicKey)
+  /** Whether this device had a row when the server was asked last. Until then, nothing speaks against it. */
+  let hasRow = true
 
   async function getSubscription() {
     if (!('serviceWorker' in navigator)) return null
@@ -93,7 +107,9 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
       TIMEOUT_MS,
     )
     if (error) throw new Error('Reading the subscriptions failed')
-    return data.find((row) => row.endpoint === subscription.endpoint)
+    const row = data.find(({ endpoint }) => endpoint === subscription.endpoint)
+    hasRow = row !== undefined
+    return row
   }
 
   async function isSaved(subscription: PushSubscription) {
@@ -154,6 +170,7 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
       TIMEOUT_MS,
     )
     if (error) throw new Error('Saving the subscription failed')
+    hasRow = true
   }
 
   return {
@@ -161,9 +178,8 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
       const isSupported =
         'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
       const permission = isSupported ? Notification.permission : 'default'
-      const wasTurnedOff = localStorage.getItem(TURNED_OFF_KEY) !== null
       const subscription =
-        permission === 'granted' && !wasTurnedOff
+        permission === 'granted' && !wasTurnedOff()
           ? await getSubscription().catch(() => null)
           : null
       const isValid = subscription !== null && hasCurrentKey(subscription)
@@ -172,7 +188,7 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
         isIos: isIos(),
         isInstalled: isInstalled(),
         permission,
-        wasTurnedOff,
+        wasTurnedOff: wasTurnedOff(),
         subscription: subscription ? (isValid ? 'valid' : 'other-key') : 'none',
         saved: isValid ? await isSaved(subscription) : 'no',
       })
@@ -213,6 +229,69 @@ export function createPushDevice(client: AppClient, vapidPublicKey: string): Pus
         return { sent, total, failures: readFailures(failures) }
       } catch {
         return null
+      }
+    },
+
+    async listDevices() {
+      try {
+        const subscription = await getSubscription().catch(() => null)
+        const { data, error } = await withTimeout(
+          client
+            .from('push_subscriptions')
+            .select('id, endpoint, device_name, created_at, last_success_at'),
+          TIMEOUT_MS,
+        )
+        if (error) return null
+        return data
+          .map((row) => ({
+            id: row.id,
+            name: row.device_name,
+            createdAt: row.created_at,
+            lastSuccessAt: row.last_success_at,
+            isThisDevice: row.endpoint === subscription?.endpoint,
+          }))
+          .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      } catch {
+        return null
+      }
+    },
+
+    async removeDevice(id) {
+      try {
+        const { error } = await withTimeout(
+          client.from('push_subscriptions').delete().eq('id', id),
+          TIMEOUT_MS,
+        )
+        return !error
+      } catch {
+        return false
+      }
+    },
+
+    async hidesTaps() {
+      try {
+        if (!isIos() || !isInstalled() || !('Notification' in window)) return false
+        if (Notification.permission !== 'granted' || wasTurnedOff()) return false
+        const subscription = await withTimeout(getSubscription(), SHORT_TIMEOUT_MS)
+        if (!subscription) return false
+        await withTimeout(findRow(subscription), SHORT_TIMEOUT_MS).catch(() => undefined)
+        return hasRow
+      } catch {
+        return false
+      }
+    },
+
+    async getShownTags() {
+      try {
+        const registration = await withTimeout(
+          navigator.serviceWorker.getRegistration(),
+          SHORT_TIMEOUT_MS,
+        )
+        if (!registration) return []
+        const shown = await withTimeout(registration.getNotifications(), SHORT_TIMEOUT_MS)
+        return shown.map(({ tag }) => tag)
+      } catch {
+        return []
       }
     },
   }

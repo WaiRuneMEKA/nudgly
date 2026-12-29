@@ -33,8 +33,11 @@ export function ItemForm({ latest, onChangedChange, ...props }: Props) {
     </WaitingItem>
   )
   // A sheet starts again with another version, with all of its rows closed.
-  if (layout === 'phone') content = <ItemSheet key={form.count} form={form} askScope={askScope} />
-  else if (files) content = <files.ItemPopover form={form} latest={latest} askScope={askScope} />
+  if (layout === 'phone') {
+    content = <ItemSheet key={form.count} form={form} latest={latest} askScope={askScope} />
+  } else if (files) {
+    content = <files.ItemPopover form={form} latest={latest} askScope={askScope} />
+  }
   return (
     <>
       {content}

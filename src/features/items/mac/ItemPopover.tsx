@@ -22,6 +22,7 @@ import { findOccurrence, isDated } from '../occurrence'
 import { createPreview, toAlone, toSeries } from '../preview'
 import { PRIORITIES } from '../priorities'
 import { FAILURES, type AskScope, type ItemFormState } from '../useItemForm'
+import { usePassedAlerts } from '../usePassedAlerts'
 import { useScopeQuestion } from '../useScopeQuestion'
 import { CircleButton } from './CircleButton'
 import { Checkbox, DateSummary, FIELD_TEXT, Group, Input, Row, Select } from './fields'
@@ -196,7 +197,8 @@ function ScheduleFields({ form }: { form: ItemFormState }) {
   )
 }
 
-function AlertFields({ form }: { form: ItemFormState }) {
+function AlertFields({ form, latest }: Pick<Props, 'form' | 'latest'>) {
+  const passed = usePassedAlerts(form, latest)
   const { alerts, schedule, changeAlerts, setOpenText, context } = form
   const { timezone, now, allDayAlertTime } = context
   const rows = getAlertRows({
@@ -208,38 +210,46 @@ function AlertFields({ form }: { form: ItemFormState }) {
     now,
     onChange: changeAlerts,
   })
-  return rows.map(({ title, value, options, choose, fixed, setFixed }) => (
-    <Row key={title} label="Alert">
-      <Select label={title} value={value} options={options} onChange={choose} />
-      {fixed && (
-        <DateField
-          label={`${title} date`}
-          date={fixed.date}
-          today={getLocalDate(now, timezone)}
-          onChange={(date) => {
-            setFixed(date, fixed.time)
-          }}
-          onStep={(date, direction) => {
-            setFixed(addDays(date, direction), fixed.time)
-          }}
-          setOpenText={setOpenText}
-        >
-          <TimeField
-            label={`${title} time`}
-            time={fixed.time}
-            onChange={(time) => {
-              setFixed(fixed.date, time)
-            }}
-            onStep={(time, direction) => {
-              const next = stepDateTime({ date: fixed.date, time }, direction, TIME_STEP)
-              setFixed(next.date, next.time)
-            }}
-            setOpenText={setOpenText}
-          />
-        </DateField>
-      )}
-    </Row>
-  ))
+  return (
+    <>
+      {rows.map(({ title, value, options, choose, fixed, setFixed }) => (
+        <Row key={title} label="Alert">
+          <Select label={title} value={value} options={options} onChange={choose} />
+          {fixed && (
+            <DateField
+              label={`${title} date`}
+              date={fixed.date}
+              today={getLocalDate(now, timezone)}
+              onChange={(date) => {
+                setFixed(date, fixed.time)
+              }}
+              onStep={(date, direction) => {
+                setFixed(addDays(date, direction), fixed.time)
+              }}
+              setOpenText={setOpenText}
+            >
+              <TimeField
+                label={`${title} time`}
+                time={fixed.time}
+                onChange={(time) => {
+                  setFixed(fixed.date, time)
+                }}
+                onStep={(time, direction) => {
+                  const next = stepDateTime({ date: fixed.date, time }, direction, TIME_STEP)
+                  setFixed(next.date, next.time)
+                }}
+                setOpenText={setOpenText}
+              />
+            </DateField>
+          )}
+        </Row>
+      ))}
+      {/* Always mounted, because screen readers only announce changes of known regions. */}
+      <p role="status" className="pr-1 pl-21 text-label-2 not-empty:py-1">
+        {passed}
+      </p>
+    </>
+  )
 }
 
 /** Moves the focus into the fields that a button has opened, because the button is gone then. */
@@ -589,7 +599,7 @@ export function ItemPopover({ form, latest, askScope }: Props) {
               <div ref={revealedFields} className="py-1.5">
                 <ScheduleFields form={form} />
                 <RepeatFields form={form} />
-                <AlertFields form={form} />
+                <AlertFields form={form} latest={latest} />
               </div>
             ) : (
               <DateSummary

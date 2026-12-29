@@ -25,7 +25,8 @@ export interface Alert {
 /** The database accepts nothing earlier than 4 weeks before the occurrence. */
 const MAX_DAYS_BEFORE = 28
 
-function getFireTime(
+/** When it is due for the occurrence, or null when it does not fit the item. */
+export function getFireTime(
   reminder: Reminder,
   { time }: Occurrence,
   { timezone, rrule }: ScheduledItem,

@@ -16,6 +16,8 @@ interface Row {
   p256dh: string
   auth: string
   device_name?: string
+  created_at?: string
+  last_success_at?: string | null
 }
 
 /** A browser with one installed service worker, and a database, that write down what happens. */
@@ -41,7 +43,9 @@ function setup({
     } as unknown as PushSubscription
   }
 
+  const shown: { tag: string }[] = []
   const registration = {
+    getNotifications: () => Promise.resolve(shown),
     pushManager: {
       getSubscription: () => Promise.resolve(state.subscription),
       subscribe: ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
@@ -105,7 +109,7 @@ function setup({
     functions: { invoke: vi.fn() },
   }
   const push = createPushDevice(client as unknown as AppClient, KEY)
-  return { push, client, steps, rows, state, createSubscription }
+  return { push, client, steps, rows, state, createSubscription, shown }
 }
 
 beforeEach(() => {
@@ -260,4 +264,91 @@ test('reads the result of the test function', async () => {
   expect(await push.sendTest()).toBeNull()
   invoke.mockResolvedValueOnce({ data: 'text', error: null })
   expect(await push.sendTest()).toBeNull()
+})
+
+test('lists all devices without their endpoints, and removes one by its id', async () => {
+  const { push, rows, state, steps } = setup()
+  await push.enable()
+  const [own] = rows
+  if (own) Object.assign(own, { created_at: '2026-12-24T05:00:00Z', last_success_at: null })
+  rows.push({
+    id: 'mac',
+    endpoint: 'https://web.push.apple.com/mac',
+    p256dh: 'p',
+    auth: 'a',
+    device_name: 'Mac',
+    created_at: '2026-12-20T05:00:00Z',
+    last_success_at: '2026-12-23T05:00:00Z',
+  })
+  const mac = {
+    id: 'mac',
+    name: 'Mac',
+    createdAt: '2026-12-20T05:00:00Z',
+    lastSuccessAt: '2026-12-23T05:00:00Z',
+    isThisDevice: false,
+  }
+  const phone = {
+    id: 'id-0',
+    name: 'iPhone',
+    createdAt: '2026-12-24T05:00:00Z',
+    lastSuccessAt: null,
+    isThisDevice: true,
+  }
+  expect(await push.listDevices()).toEqual([mac, phone])
+
+  steps.length = 0
+  expect(await push.removeDevice('mac')).toBe(true)
+  expect(steps).toEqual(['db: delete'])
+  expect(await push.listDevices()).toEqual([phone])
+
+  state.dbError = true
+  expect(await push.listDevices()).toBeNull()
+  expect(await push.removeDevice('id-0')).toBe(false)
+})
+
+test('only an installed app of iOS with notifications can miss a tap', async () => {
+  const { push, state, steps } = setup()
+  expect(await push.hidesTaps()).toBe(false)
+  await push.enable()
+  steps.length = 0
+  expect(await push.hidesTaps()).toBe(true)
+  // Never with a filter, which would put the endpoint into the address.
+  expect(steps).toEqual(['db: select'])
+
+  state.permission = 'denied'
+  expect(await push.hidesTaps()).toBe(false)
+  state.permission = 'granted'
+  Object.assign(navigator, { standalone: false })
+  expect(await push.hidesTaps()).toBe(false)
+  Object.assign(navigator, { standalone: true, userAgent: 'Macintosh', maxTouchPoints: 0 })
+  expect(await push.hidesTaps()).toBe(false)
+  Object.assign(navigator, { maxTouchPoints: 5 })
+  expect(await push.hidesTaps()).toBe(true)
+  await push.turnOff()
+  expect(await push.hidesTaps()).toBe(false)
+})
+
+test('a device that was removed from another one misses no taps', async () => {
+  const { push, rows, state } = setup()
+  await push.enable()
+  // Without an answer nothing speaks against it.
+  state.dbError = true
+  expect(await push.hidesTaps()).toBe(true)
+  state.dbError = false
+  rows.length = 0
+  expect(await push.hidesTaps()).toBe(false)
+  // It is still known when the server does not answer.
+  state.dbError = true
+  expect(await push.hidesTaps()).toBe(false)
+  state.dbError = false
+  await push.enable()
+  expect(await push.hidesTaps()).toBe(true)
+})
+
+test('tells which notifications are on the screen, or nothing when that fails', async () => {
+  const { push, shown } = setup()
+  shown.push({ tag: 'a' }, { tag: 'b' })
+  expect(await push.getShownTags()).toEqual(['a', 'b'])
+  vi.stubGlobal('navigator', {})
+  expect(await push.getShownTags()).toEqual([])
 })

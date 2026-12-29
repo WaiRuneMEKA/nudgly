@@ -26,6 +26,7 @@ test-results/
 supabase/.temp/
 supabase/.branches/
 .claude/settings.local.json
+.claude/worktrees/
 .DS_Store
 
 # Private notes and screenshots

@@ -103,7 +103,14 @@ export async function mockSupabase(
         : reply(route, 400, { code: 'invalid_credentials', message: 'Invalid login credentials' })
     }
     if (pathname === '/auth/v1/logout') return reply(route, 204)
-    if (pathname === '/rest/v1/push_subscriptions') return reply(route, 200, [])
+    if (pathname === '/rest/v1/push_subscriptions') {
+      if (request.method() !== 'DELETE') return reply(route, 200, tables.push_subscriptions ?? [])
+      const filter = new URL(request.url()).searchParams.get('id')
+      tables.push_subscriptions = tables.push_subscriptions?.filter(
+        ({ id }) => filter !== `eq.${id}`,
+      )
+      return reply(route, 204)
+    }
     if (pathname === '/rest/v1/rpc/bootstrap_user') {
       Object.assign(tables, {
         ...createSampleData(),

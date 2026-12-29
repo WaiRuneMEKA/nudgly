@@ -1,5 +1,6 @@
 import {
   mutationOptions,
+  notifyManager,
   queryOptions,
   useMutationState,
   useQuery,
@@ -153,6 +154,18 @@ export function itemsQuery(client: AppClient) {
         return items
       }
     },
+  })
+}
+
+/**
+ * Reads the items again and ends when the screen has them. Call it before what listens on the window for
+ * the return to the app, so that both wait for the same requests. Rejects when they fail.
+ */
+export async function reloadItems(client: AppClient, queryClient: QueryClient): Promise<void> {
+  await queryClient.query(itemsQuery(client))
+  // Components hear about it in a task of its own, which is before this one.
+  await new Promise<void>((resolve) => {
+    notifyManager.schedule(resolve)
   })
 }
 

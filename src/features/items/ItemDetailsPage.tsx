@@ -180,6 +180,8 @@ function ItemDetails() {
   let label = getMonthLabel(date, today)
   if (below === '/search') label = 'Search'
   else if (below === '/tasks') label = 'Tasks'
+  // Another item, when this one was opened from its notification.
+  else if (below?.startsWith('/items/')) label = 'Details'
   // The day that was open, or the one next to it where the item is.
   else if (belowDay !== undefined) label = getDayLabel(belowDay > date ? belowDay : date, today)
   const backContent = (

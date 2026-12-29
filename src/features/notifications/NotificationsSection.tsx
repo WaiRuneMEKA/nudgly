@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ButtonRow, Group, TextRow } from '../../components/GroupedList'
-import type { PushDevice, TestResult } from './pushDevice'
+import { DeviceList } from './DeviceList'
+import type { PushDevice, RegisteredDevice, TestResult } from './pushDevice'
 import type { PushState } from './pushState'
 
 const BROKEN_REASONS = {
@@ -34,6 +35,15 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
   const [state, setState] = useState<PushState | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   const [message, setMessage] = useState('')
+  /** Undefined until known, and null when they could not be loaded */
+  const [devices, setDevices] = useState<RegisteredDevice[] | null>()
+
+  const lastLoad = useRef(0)
+  const loadDevices = useCallback(async () => {
+    const current = ++lastLoad.current
+    const next = await push.listDevices()
+    if (current === lastLoad.current) setDevices(next)
+  }, [push])
 
   // The permission can change in the iOS settings, so look again when the app comes back.
   useEffect(() => {
@@ -44,6 +54,7 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
       void push.getState().then((next) => {
         if (current === latest) setState(next)
       })
+      void loadDevices()
     }
     check()
     document.addEventListener('visibilitychange', check)
@@ -51,7 +62,7 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
       latest = -1
       document.removeEventListener('visibilitychange', check)
     }
-  }, [push])
+  }, [push, loadDevices])
 
   /** Shows the outcome of an action that is already running. */
   async function finish(action: Promise<string>) {
@@ -59,6 +70,7 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
     setMessage('')
     const text = await action
     setState(await push.getState())
+    void loadDevices()
     setMessage(text)
     setIsBusy(false)
   }
@@ -76,87 +88,102 @@ export function NotificationsSection({ push }: { push: PushDevice }) {
   }
 
   return (
-    <Group
-      title="Notifications"
-      footer={
-        <>
-          {/* Always mounted, because screen readers only announce changes of known regions. */}
-          <p role="status" className="text-[15px] text-label not-empty:pb-2">
-            {message}
-          </p>
-          <p>{LIMITS}</p>
-        </>
-      }
-    >
-      {state === null && <TextRow>Checking…</TextRow>}
+    <>
+      <Group
+        title="Notifications"
+        footer={
+          <>
+            {/* Always mounted, because screen readers only announce changes of known regions. */}
+            <p role="status" className="text-[15px] text-label not-empty:pb-2">
+              {message}
+            </p>
+            <p>{LIMITS}</p>
+          </>
+        }
+      >
+        {state === null && <TextRow>Checking…</TextRow>}
 
-      {state?.kind === 'unsupported' && (
-        <Explanation>
-          This browser does not support notifications. On iPhone, update to iOS 16.4 or later.
-        </Explanation>
-      )}
-
-      {state?.kind === 'needs-install' && (
-        <Explanation>
-          <p>Notifications only work in the installed app:</p>
-          <ol className="list-decimal pl-5">
-            <li>Tap Share in Safari.</li>
-            <li>Tap Add to Home Screen.</li>
-            <li>Open Nudgly from the Home Screen and return to Settings.</li>
-          </ol>
-        </Explanation>
-      )}
-
-      {state?.kind === 'blocked' && (
-        <Explanation>
-          <p>Notifications are blocked for Nudgly.</p>
-          <p>On iPhone, open Settings → Notifications → Nudgly and turn on Allow Notifications.</p>
-          <p>On Mac, allow them in the website settings of your browser.</p>
-        </Explanation>
-      )}
-
-      {state?.kind === 'off' && (
-        <ButtonRow disabled={isBusy} onClick={enable}>
-          Enable Notifications
-        </ButtonRow>
-      )}
-
-      {state?.kind === 'broken' && (
-        <>
+        {state?.kind === 'unsupported' && (
           <Explanation>
-            <p className="font-semibold">Notifications will not arrive</p>
-            <p>{BROKEN_REASONS[state.reason]}</p>
+            This browser does not support notifications. On iPhone, update to iOS 16.4 or later.
           </Explanation>
-          <ButtonRow disabled={isBusy} onClick={enable}>
-            Turn On Again
-          </ButtonRow>
-        </>
-      )}
+        )}
 
-      {state?.kind === 'on' && (
-        <>
-          <TextRow>
-            This Device
-            <span className="text-label-2">{state.isVerified ? 'On' : 'On, not checked'}</span>
-          </TextRow>
-          <ButtonRow
-            disabled={isBusy}
-            onClick={() => {
-              void finish(push.sendTest().then(describeTest))
-            }}
-          >
-            Send Test Notification
+        {state?.kind === 'needs-install' && (
+          <Explanation>
+            <p>Notifications only work in the installed app:</p>
+            <ol className="list-decimal pl-5">
+              <li>Tap Share in Safari.</li>
+              <li>Tap Add to Home Screen.</li>
+              <li>Open Nudgly from the Home Screen and return to Settings.</li>
+            </ol>
+          </Explanation>
+        )}
+
+        {state?.kind === 'blocked' && (
+          <Explanation>
+            <p>Notifications are blocked for Nudgly.</p>
+            <p>On iPhone, open Settings → Notifications → Nudgly and turn on Allow Notifications.</p>
+            <p>On Mac, allow them in the website settings of your browser.</p>
+          </Explanation>
+        )}
+
+        {state?.kind === 'off' && (
+          <ButtonRow disabled={isBusy} onClick={enable}>
+            Enable Notifications
           </ButtonRow>
-          <ButtonRow
-            disabled={isBusy}
-            onClick={() => {
-              void finish(push.turnOff().then(() => 'Notifications are off on this device.'))
-            }}
-          >
-            Turn Off on This Device
-          </ButtonRow>
-        </>
+        )}
+
+        {state?.kind === 'broken' && (
+          <>
+            <Explanation>
+              <p className="font-semibold">Notifications will not arrive</p>
+              <p>{BROKEN_REASONS[state.reason]}</p>
+            </Explanation>
+            <ButtonRow disabled={isBusy} onClick={enable}>
+              Turn On Again
+            </ButtonRow>
+          </>
+        )}
+
+        {state?.kind === 'on' && (
+          <>
+            <TextRow>
+              This Device
+              <span className="text-label-2">{state.isVerified ? 'On' : 'On, not checked'}</span>
+            </TextRow>
+            <ButtonRow
+              disabled={isBusy}
+              onClick={() => {
+                void finish(push.sendTest().then(describeTest))
+              }}
+            >
+              Send Test Notification
+            </ButtonRow>
+            <ButtonRow
+              disabled={isBusy}
+              onClick={() => {
+                void finish(push.turnOff().then(() => 'Notifications are off on this device.'))
+              }}
+            >
+              Turn Off on This Device
+            </ButtonRow>
+          </>
+        )}
+      </Group>
+      {devices !== undefined && (
+        <DeviceList
+          devices={devices}
+          onReload={loadDevices}
+          onRemove={async (id) => {
+            const isRemoved = await push.removeDevice(id)
+            // It stays away, also when the new list cannot be loaded.
+            if (isRemoved) setDevices((all) => all?.filter((device) => device.id !== id) ?? all)
+            await loadDevices()
+            return isRemoved
+          }}
+        />
       )}
-    </Group>
+    </>
   )
 }

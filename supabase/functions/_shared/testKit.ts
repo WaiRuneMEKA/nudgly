@@ -132,6 +132,8 @@ export async function verifyVapid(authorization: string, publicKey: string): Pro
 export interface FakeBackend {
   /** Requests to the database, such as "GET /rest/v1/push_subscriptions". */
   database: { request: string; authorization: string | null }[]
+  /** Calls of database functions, in order. */
+  rpcCalls: { name: string; args: Record<string, unknown> }[]
   /** Endpoints that received a push message. */
   pushes: string[]
   /** Signs a user token that the function under test accepts. */
@@ -141,9 +143,13 @@ export interface FakeBackend {
 
 /**
  * Sets the environment of the Edge Functions and replaces the network, so that a test can call the
- * real handler. The database always returns the given rows. DISPATCH_SECRET is left to the test.
+ * real handler. The database always returns the given rows, and its functions return the given answers one
+ * after the other. An answer that is a Response is sent as it is. DISPATCH_SECRET is left to the test.
  */
-export async function fakeBackend(rows: StoredSubscription[]): Promise<FakeBackend> {
+export async function fakeBackend(
+  rows: StoredSubscription[],
+  answers: Record<string, unknown[]> = {},
+): Promise<FakeBackend> {
   const signing = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
@@ -162,26 +168,32 @@ export async function fakeBackend(rows: StoredSubscription[]): Promise<FakeBacke
   for (const [name, value] of Object.entries(env)) Deno.env.set(name, value)
 
   const database: FakeBackend['database'] = []
+  const rpcCalls: FakeBackend['rpcCalls'] = []
   const pushes: string[] = []
   const originalFetch = globalThis.fetch
-  globalThis.fetch = (input, init) => {
+  globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
     if (url.origin !== env.SUPABASE_URL) {
       pushes.push(request.url)
-      return Promise.resolve(new Response(null, { status: 201 }))
+      return new Response(null, { status: 201 })
     }
     database.push({
       request: `${request.method} ${url.pathname}`,
       authorization: request.headers.get('authorization'),
     })
-    return Promise.resolve(
-      request.method === 'GET' ? Response.json(rows) : new Response(null, { status: 204 }),
-    )
+    const [, name] = url.pathname.split('/rpc/')
+    if (name !== undefined) {
+      rpcCalls.push({ name, args: (await request.json()) as Record<string, unknown> })
+      const answer = answers[name]?.shift()
+      return answer instanceof Response ? answer : Response.json(answer ?? null)
+    }
+    return request.method === 'GET' ? Response.json(rows) : new Response(null, { status: 204 })
   }
 
   return {
     database,
+    rpcCalls,
     pushes,
     async createToken() {
       const encode = (value: unknown) => toBase64Url(encoder.encode(JSON.stringify(value)))

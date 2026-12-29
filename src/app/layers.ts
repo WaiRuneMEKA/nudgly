@@ -11,6 +11,8 @@ interface LayerState {
   below: Location
   /** Steps back in the history to the page below. A sheet can have pages of its own. */
   steps: number
+  /** Set for an item that has opened by itself, because its notification was probably tapped */
+  isGuess?: boolean
 }
 
 interface OpenPage {
@@ -40,7 +42,7 @@ const isTasks = ({ location }: OpenPage) => location.pathname === '/tasks'
 /** The calendar stays visible until there is something to search for. */
 export const isSearch = ({ location }: OpenPage) => location.pathname === '/search'
 
-function getState({ state }: Location): LayerState | null {
+function getState({ state }: Pick<Location, 'state'>): LayerState | null {
   const value: unknown = state
   // Only this file writes these states.
   return typeof value === 'object' && value !== null && 'below' in value
@@ -165,6 +167,31 @@ export function useLeave(layout: Layout): () => void {
 /** The history state for a link that opens something on top of the current page. */
 export function useStateOnTop(): LayerState {
   return { below: useLocation(), steps: 1 }
+}
+
+/**
+ * How to open the item of a notification that was probably tapped. It lies on the page that was open, so
+ * that nothing is lost when it is the wrong one. Only another guess is replaced, or they would pile up.
+ */
+export function getGuessOptions(location: Location): { replace: boolean; state: LayerState } {
+  const state = getState(location)
+  return state?.isGuess
+    ? { replace: true, state }
+    : { replace: false, state: { below: location, steps: 1, isGuess: true } }
+}
+
+/**
+ * How to open the path of a notification that was certainly tapped, or null when it is open already. The
+ * item takes the place of a wrong guess. The address counts, which can be ahead of the page that is drawn.
+ */
+export function getTapOptions(path: string): { replace?: boolean; state?: LayerState } | null {
+  const { pathname, search, hash } = window.location
+  if (path === pathname + search + hash) return null
+  // Where the router keeps the state of a location
+  const entry = window.history.state as { usr?: unknown } | null
+  const state = getState({ state: entry?.usr })
+  const isItem = matchPath('/items/:id', new URL(path, window.location.origin).pathname) !== null
+  return isItem && state?.isGuess ? { replace: true, state } : {}
 }
 
 /** The pathname of the page below, when this one was opened from it. */

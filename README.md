@@ -37,17 +37,32 @@ Without the `VITE_` values the app only shows which ones are missing.
 ```sh
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase db push --remote --dry-run   # shows the migrations
-npx supabase db push --remote
 npx supabase secrets set --env-file supabase/functions/.env
 npx supabase functions deploy --use-api
 ```
 
+4. Let the database call the functions. Under Integrations > Vault in the dashboard, add two secrets with exactly
+   these names:
+   - `project_url`: `https://<project-ref>.supabase.co`
+   - `dispatch_secret`: the value of `DISPATCH_SECRET`. `npm run secrets:copy-dispatch` puts it on the macOS clipboard.
+5. Create the tables, and the cron job that sends the alerts. It calls `dispatch` from the first minute on, so the
+   functions and Vault come first:
+
+```sh
+npx supabase db push --remote --dry-run   # shows the migrations
+npx supabase db push --remote
+```
+
 Set the three `VITE_` values in the hosting provider as well, then build again.
 
-To test scheduled notifications, follow the comments in `supabase/snippets/cron-trial.sql`, and run
-`cron-trial-cleanup.sql` afterwards. `npm run secrets:copy-dispatch` puts the secret for Vault on the
-macOS clipboard.
+When no alerts arrive, look at what cron did (without the secrets in Vault it fails with a message), and at what the
+function answered. 401 means that the two copies of the secret differ.
+
+```sql
+select start_time, status, return_message from cron.job_run_details order by start_time desc limit 5;
+select created, status_code, timed_out, content from net._http_response order by created desc limit 5;
+select status, last_error, count(*) from public.notification_jobs group by 1, 2;
+```
 
 ## Commands
 

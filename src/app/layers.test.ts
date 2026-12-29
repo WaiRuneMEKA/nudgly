@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Location } from 'react-router'
-import { countStepsToCalendar, getLayers } from './layers'
+import { countStepsToCalendar, getGuessOptions, getLayers, getTapOptions } from './layers'
 import type { Layout } from './useLayout'
 
 const at = (pathname: string, below?: Location): Location => ({
@@ -98,4 +98,25 @@ test('the way back from an item on Tasks ends there', () => {
   expect(countStepsToCalendar(at('/items/1', tasks))).toBe(1)
   expect(countStepsToCalendar(at('/items/1/edit', at('/items/1', tasks)))).toBe(2)
   expect(countStepsToCalendar(tasks)).toBe(0)
+})
+
+test('a guess lies on what was open, and only another guess takes its place', () => {
+  const details = at('/items/1', at('/month/2026-12-23'))
+  const guess = getGuessOptions(details)
+  expect(guess).toEqual({ replace: false, state: { below: details, steps: 1, isGuess: true } })
+  const guessed = { ...at('/items/2'), state: guess.state }
+  expect(getGuessOptions(guessed)).toEqual({ replace: true, state: guess.state })
+})
+
+test('a tap opens nothing twice and replaces a wrong guess', () => {
+  const { state } = getGuessOptions(at('/tasks'))
+  window.history.replaceState({ usr: state }, '', '/items/2?occurrence=2026-12-23')
+  expect(getTapOptions('/items/2?occurrence=2026-12-23')).toBeNull()
+  expect(getTapOptions('/items/2?occurrence=2026-12-24')).toEqual({ replace: true, state })
+  expect(getTapOptions('/tasks')).toEqual({})
+
+  window.history.replaceState({ usr: at('/items/2', at('/')).state as unknown }, '', '/items/2')
+  expect(getTapOptions('/items/1')).toEqual({})
+  window.history.replaceState(null, '', '/')
+  expect(getTapOptions('/items/1')).toEqual({})
 })

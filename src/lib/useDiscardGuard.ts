@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router'
 import { useLayer } from '../app/layers'
+import { useUnfinished } from './unfinished'
 
 export interface Guard {
   /** Whether to ask if the changes can be thrown away. */
@@ -24,6 +25,7 @@ export function useDiscardGuard(isDirty: boolean, onLeave: () => void): Guard {
   const [isAsking, setIsAsking] = useState(false)
   const [isLeaving, setIsLeaving] = useState(false)
   const blocker = useBlocker(isDirty && isTop && !isLeaving)
+  useUnfinished(isDirty && !isLeaving)
 
   const latestLeave = useRef(onLeave)
   useEffect(() => {

@@ -194,6 +194,7 @@ export type Database = {
                     "attempts": number;
                     "fire_at": string;
                     "id": string;
+                    "is_withdrawn": boolean;
                     "item_id": string;
                     "last_error": string | null;
                     "locked_until": string | null;
@@ -209,6 +210,7 @@ export type Database = {
                     "attempts"?: number;
                     "fire_at": string;
                     "id"?: string;
+                    "is_withdrawn"?: boolean;
                     "item_id": string;
                     "last_error"?: string | null;
                     "locked_until"?: string | null;
@@ -223,6 +225,7 @@ export type Database = {
                     "attempts"?: number;
                     "fire_at"?: string;
                     "id"?: string;
+                    "is_withdrawn"?: boolean;
                     "item_id"?: string;
                     "last_error"?: string | null;
                     "locked_until"?: string | null;
@@ -406,6 +409,12 @@ export type Database = {
                 Args: Record<PropertyKey, never>;
                 Returns: undefined;
             };
+            "claim_jobs": {
+                Args: {
+                    "p_limit": number;
+                };
+                Returns: Json;
+            };
             "delete_occurrence": {
                 Args: {
                     "p_expected_rev": number;
@@ -489,6 +498,24 @@ export type Database = {
                     isSetofReturn: true;
                 };
             };
+            "finish_job": {
+                Args: {
+                    "p_attempt": number;
+                    "p_can_retry": boolean;
+                    "p_delivered": (string)[];
+                    "p_error": string;
+                    "p_gone": (string)[];
+                    "p_job_id": string;
+                };
+                Returns: string;
+            };
+            "get_items_to_build": {
+                Args: {
+                    "p_after"?: string;
+                    "p_limit": number;
+                };
+                Returns: Json;
+            };
             "restore_occurrence": {
                 Args: {
                     "p_expected_rev": number;
@@ -564,6 +591,15 @@ export type Database = {
                     isOneToOne: false;
                     isSetofReturn: true;
                 };
+            };
+            "save_item_jobs": {
+                Args: {
+                    "p_alerts": Json;
+                    "p_built_until": string;
+                    "p_item_id": string;
+                    "p_rev": number;
+                };
+                Returns: boolean;
             };
             "set_item_deleted": {
                 Args: {

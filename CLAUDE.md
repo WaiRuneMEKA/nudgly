@@ -63,6 +63,8 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   Pages get it from `useCalendarData()`: `items` without those of hidden calendars, and `allItems` with them,
   marked `isHidden`, for Tasks and its badge only. The Supabase client for mutations comes from
   `useAppClient()`.
+- `src/features/notifications/`: this device and the others (`pushDevice.ts`, `DeviceList.tsx`), and
+  `AlertOnReturn.tsx`, which guesses the tapped notification on iOS (rules in `shared/dueAlerts.ts`).
 - `src/lib/`: browser helpers, including `appUpdater.ts` (service worker registration and updates)
 - `src/styles/tokens.css`: design tokens for light and dark, exposed to Tailwind in `index.css`
 - `src/app/backend.ts`: creates everything that talks to Supabase
@@ -71,7 +73,9 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
 - `supabase/functions/<name>/index.ts`: Edge Functions (Deno); `_shared/`: their common code, with
   its tests next to it. Dependencies are inline `npm:` imports with exact versions. A function that
   imports from `shared/` needs the `import_map` line that `dispatch` has in `supabase/config.toml`.
-- `supabase/snippets/`: SQL to run by hand in the SQL editor
+- `supabase/functions/_shared/dispatcher.ts`: sends the alerts. Cron wakes it through
+  `private.invoke_dispatch_if_needed()`. Its rules are in SQL (`*_dispatch_notifications.sql`), and
+  `tests/db/dispatch.test.ts` runs it against the local database.
 - `tests/e2e/`: Playwright with a mocked Supabase; unit tests sit next to the code they test
 
 ## Rules
@@ -86,6 +90,15 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   a request from the browser, because the URL ends up in server logs.
 - New tables need row level security, explicit grants (none for `anon`) and pgTAP tests.
 - Never edit a migration that is on `main`. Add a new one.
+- Deploy `dispatch` before a migration that changes how cron or the dispatcher RPCs work.
+- An alert is a row of `notification_jobs`, one for each occurrence and time. It stays after it was sent, so
+  that the alert is not created again. Only `save_item_jobs`, `claim_jobs` and `finish_job` change those rows, and
+  a job is sent only while `jobs_rev = rev`.
+- What wakes the dispatcher and what it claims is decided in one place, `private.get_job_step()`. A job that
+  wakes it but cannot be claimed would do so every minute.
+- Conditions of a query with `for update skip locked` must be about the locked row itself (not a second copy of
+  it from a view or join), or two dispatchers can claim the same job.
+- `dispatcher.ts` must load in Node.js for its tests: no `npm:` imports, also not through types.
 - Users never write `user_id`, `rev`, `jobs_*` or timestamps: list the writable columns in the grants.
   New functions are open to everyone until `revoke all ... from public, anon, authenticated, service_role`.
   Security definers live in the `private` schema with an empty `search_path`.
@@ -214,6 +227,14 @@ First e2e run on a machine: `npx playwright install chromium webkit`.
   tap handler, with nothing awaited before it.
 - Pushes are declarative (`web_push: 8030`), because iOS often does not tell the service worker about
   a tapped notification. The system opens `navigate` itself, so that URL must be absolute.
+- iOS does not say either when a tap brings an installed app back that is still open. `AlertOnReturn` then
+  opens the item of the last alert that was due meanwhile, after waiting up to a second for the items to be
+  read again. It can be wrong, so it never replaces what the user has opened, also during that second, and
+  never opens over a sheet or what `useUnfinished()` reports. Whatever else waits for the user has to report
+  it too. `OPEN_PATH` from the service worker is certain and wins.
+- An alert is sent when its time is not before the minute of saving. `shared/passedAlerts.ts` tells the user
+  which ones are not, and must agree with the database. An alert that comes at the same time as before the
+  change can have been sent already, so nothing is said about it.
 - Never reload the page for an update unless the user pressed Update in that tab.
 - Colors come from the tokens. The look is a classic flat calendar: no cards, gradients, glass or
   heavy shadows. UI text is in English.

@@ -12,6 +12,7 @@ export default defineConfig([
     'coverage',
     'playwright-report',
     'test-results',
+    '.claude/worktrees',
     // Runs in Deno, so `deno check` and `deno lint` cover it: npm run test:functions
     'supabase/functions',
     // Generated: npm run db:types

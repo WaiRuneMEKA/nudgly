@@ -1,10 +1,8 @@
-// Called every minute by cron. This is the trial version from Phase 2, which only proves that
-// cron can reach a phone. Phase 8 replaces the body with the real dispatcher.
+// Called every minute by cron when there is something to do, see private.invoke_dispatch_if_needed.
 import { withSupabase } from 'npm:@supabase/server@1.10.0'
 import { rejectDispatch } from '../_shared/dispatchAuth.ts'
-import { deliver, readVapidKeys } from '../_shared/push.ts'
-import { createStore, listSubscriptions } from '../_shared/store.ts'
-import { formatBangkokTime } from '../_shared/time.ts'
+import { dispatch, TTL_SECONDS } from '../_shared/dispatcher.ts'
+import { readVapidKeys, sendPush } from '../_shared/push.ts'
 
 export default {
   // The caller is the database, not a user or a browser, so the shared secret is the only check.
@@ -15,20 +13,13 @@ export default {
       return Response.json({ error: 'method_not_allowed' }, { status: 405 })
     }
     try {
+      // Before anything is claimed, because without the keys every attempt would be lost.
       const vapid = readVapidKeys((name) => Deno.env.get(name))
-      const time = formatBangkokTime(new Date())
-      const summary = await deliver(
-        await listSubscriptions(ctx.supabaseAdmin),
-        {
-          title: 'Nudgly',
-          body: `Scheduled test at ${time}`,
-          url: '/tasks',
-          tag: `scheduled-test-${time}`,
-        },
-        createStore(ctx.supabaseAdmin),
-        // Late trial messages are useless, so the push service may drop them after 5 minutes.
-        { vapid, ttlSeconds: 300 },
-      )
+      const summary = await dispatch({
+        client: ctx.supabaseAdmin,
+        send: (subscriptions, message) =>
+          sendPush(subscriptions, message, { vapid, ttlSeconds: TTL_SECONDS }),
+      })
       return Response.json(summary)
     } catch (error) {
       console.error('dispatch failed:', error instanceof Error ? error.message : 'unknown')

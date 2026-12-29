@@ -3,11 +3,11 @@ import { DateRow, FormGroup, SelectRow } from '../../components/FormRows'
 import { Reveal } from '../../components/Reveal'
 import { getAlertRows, type AlertProps } from './alertFields'
 
-/** One row per alert, and one more to add another. */
-export function AlertRows(props: AlertProps) {
+/** One row per alert, and one more to add another. Below them is what will not be sent. */
+export function AlertRows({ passed, ...props }: AlertProps & { passed: string | null }) {
   const rows = getAlertRows(props)
   return (
-    <FormGroup>
+    <FormGroup status={passed}>
       {Array.from({ length: MAX_ALERTS }, (_, index) => {
         const row = rows[index]
         const fixed = row?.fixed

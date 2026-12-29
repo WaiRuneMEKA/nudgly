@@ -1,22 +1,15 @@
 // Sends Web Push messages. Endpoints, keys and message text must never reach the logs.
 import { buildPushPayload } from 'npm:@block65/webcrypto-web-push@2.0.0'
+import {
+  isGone,
+  isSuccess,
+  type PushMessage,
+  type PushResult,
+  type PushStatus,
+  type StoredSubscription,
+} from './pushTypes.ts'
 
-export interface StoredSubscription {
-  id: string
-  endpoint: string
-  p256dh: string
-  auth: string
-}
-
-/** The encrypted message can hold about 3.9 KB. */
-export interface PushMessage {
-  title: string
-  body: string
-  /** A path inside the app, for example "/tasks". */
-  url: string
-  /** A notification replaces an earlier one with the same tag. */
-  tag: string
-}
+export type { PushMessage, StoredSubscription } from './pushTypes.ts'
 
 /** Where the app is served. Links in notifications never leave it. */
 const APP_ORIGIN = 'https://nudgly.vercel.app'
@@ -45,19 +38,6 @@ export interface VapidKeys {
   subject: string
   publicKey: string
   privateKey: string
-}
-
-/** The HTTP status from the push service, or why there is none. */
-export type PushStatus =
-  | number
-  | 'blocked_endpoint'
-  | 'encryption_failed'
-  | 'timeout'
-  | 'network_error'
-
-export interface PushResult {
-  id: string
-  status: PushStatus
 }
 
 export interface PushSummary {
@@ -173,10 +153,6 @@ export async function sendPush(
     })),
   )
 }
-
-const isSuccess = (status: PushStatus) =>
-  typeof status === 'number' && status >= 200 && status < 300
-const isGone = (status: PushStatus) => status === 404 || status === 410
 
 /** Sends the message, then records which devices got it and deletes the ones that are gone. */
 export async function deliver(

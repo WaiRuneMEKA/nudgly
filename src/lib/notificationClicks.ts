@@ -3,6 +3,8 @@ import { toAppPath } from '../../shared/appPath'
 export interface NotificationClicks {
   /** Calls the listener with the path of each tapped notification, also one that came earlier. */
   subscribe: (listener: (path: string) => void) => () => void
+  /** How many there were so far */
+  count: () => number
 }
 
 /**
@@ -12,6 +14,7 @@ export interface NotificationClicks {
 export function createNotificationClicks(container: ServiceWorkerContainer): NotificationClicks {
   let listener: ((path: string) => void) | undefined
   let waitingPath: string | undefined
+  let count = 0
 
   container.addEventListener('message', (event: MessageEvent<unknown>) => {
     const { data } = event
@@ -19,6 +22,7 @@ export function createNotificationClicks(container: ServiceWorkerContainer): Not
     if (!('type' in data) || data.type !== 'OPEN_PATH' || !('path' in data)) return
     const path = toAppPath(data.path, window.location.origin)
     if (path === null) return
+    count += 1
     if (listener) listener(path)
     else waitingPath = path
   })
@@ -32,5 +36,6 @@ export function createNotificationClicks(container: ServiceWorkerContainer): Not
         if (listener === next) listener = undefined
       }
     },
+    count: () => count,
   }
 }

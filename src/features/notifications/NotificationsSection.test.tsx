@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { stubMatchMedia } from '../../test/matchMedia'
 import { NotificationsSection } from './NotificationsSection'
-import type { EnableResult, TestResult } from './pushDevice'
+import type { EnableResult, RegisteredDevice, TestResult } from './pushDevice'
 import type { PushState } from './pushState'
 
 function fakePush(initial: PushState) {
@@ -18,6 +19,10 @@ function fakePush(initial: PushState) {
       return Promise.resolve()
     }),
     sendTest: vi.fn(() => Promise.resolve<TestResult | null>(null)),
+    listDevices: vi.fn(() => Promise.resolve<RegisteredDevice[] | null>([])),
+    removeDevice: vi.fn(() => Promise.resolve(true)),
+    hidesTaps: vi.fn(() => Promise.resolve(false)),
+    getShownTags: vi.fn(() => Promise.resolve<string[]>([])),
   }
   return { push, state }
 }
@@ -113,4 +118,72 @@ test('looks again when the app returns to the foreground', async () => {
     document.dispatchEvent(new Event('visibilitychange'))
   })
   expect(await screen.findByRole('button', { name: 'Enable Notifications' })).toBeTruthy()
+})
+
+describe('the devices', () => {
+  const PHONE: RegisteredDevice = {
+    id: 'phone',
+    name: 'iPhone',
+    createdAt: '2026-12-24T05:00:00Z',
+    lastSuccessAt: null,
+    isThisDevice: true,
+  }
+  const MAC: RegisteredDevice = { ...PHONE, id: 'mac', name: 'Mac', isThisDevice: false }
+
+  beforeEach(() => {
+    stubMatchMedia({})
+    // The test browser has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+  })
+
+  const removeMac = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Mac' }))
+    const question = screen.getByRole('dialog')
+    await userEvent.click(within(question).getByRole('button', { name: 'Remove Device' }))
+  }
+
+  test('show also while notifications are off here, and only others can be removed', async () => {
+    const { push } = fakePush({ kind: 'off' })
+    push.listDevices.mockResolvedValue([PHONE, MAC])
+    render(<NotificationsSection push={push} />)
+    expect(await screen.findByText('This Device')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Enable Notifications' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove iPhone' })).toBeNull()
+
+    push.listDevices.mockResolvedValue([PHONE])
+    await removeMac()
+    expect(push.removeDevice).toHaveBeenCalledExactlyOnceWith('mac')
+    expect(screen.queryByText('Mac')).toBeNull()
+  })
+
+  test('nothing is removed after Cancel, and a failure keeps the device', async () => {
+    const { push } = fakePush({ kind: 'off' })
+    push.listDevices.mockResolvedValue([MAC])
+    render(<NotificationsSection push={push} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Mac' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(push.removeDevice).not.toHaveBeenCalled()
+
+    push.removeDevice.mockResolvedValueOnce(false)
+    await removeMac()
+    expect(await screen.findByText(/could not be removed/)).toBeTruthy()
+    expect(screen.getByText('Mac')).toBeTruthy()
+  })
+
+  test('a list that cannot be loaded does not show an old one', async () => {
+    const { push } = fakePush({ kind: 'off' })
+    push.listDevices.mockResolvedValueOnce([MAC]).mockResolvedValueOnce(null)
+    render(<NotificationsSection push={push} />)
+    await screen.findByText('Mac')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(await screen.findByText(/could not be loaded/)).toBeTruthy()
+    expect(screen.queryByText('Mac')).toBeNull()
+    push.listDevices.mockResolvedValue([MAC])
+    await userEvent.click(screen.getByRole('button', { name: 'Try Again' }))
+    expect(await screen.findByText('Mac')).toBeTruthy()
+  })
 })
